@@ -205,6 +205,15 @@ export function stepPongDuel(
     state.rallyCount += 1;
     state.bestRally = Math.max(state.bestRally, state.rallyCount);
     event = 'bounce';
+
+    if (
+      state.mode === '1p-campaign' &&
+      state.levelConfig.targetRally &&
+      state.rallyCount >= state.levelConfig.targetRally
+    ) {
+      state.winner = 'p1';
+      return { event: 'win' };
+    }
   }
 
   if (state.ballX < -10) {

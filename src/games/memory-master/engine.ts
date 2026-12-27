@@ -221,6 +221,7 @@ export function flipMemoryCard(
     let score = state.score + Math.round((100 + streak * 35) * diffMult);
 
     const won = matchesFound >= state.totalPairs;
+    const outOfMoves = !won && state.moveLimit !== null && moves >= state.moveLimit;
     if (won) {
       score += Math.round(state.timeLeft * 12 * diffMult);
     }
@@ -235,9 +236,9 @@ export function flipMemoryCard(
         streak,
         bestStreak,
         score,
-        status: won ? 'won' : 'playing',
+        status: won ? 'won' : outOfMoves ? 'lost' : 'playing',
       },
-      outcome: won ? 'won' : 'match',
+      outcome: won ? 'won' : outOfMoves ? 'lost' : 'match',
     };
   }
 

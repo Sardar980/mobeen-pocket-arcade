@@ -83,7 +83,7 @@ function ArcadeShell() {
       {booting && <BootLoadingScreen onDone={() => setBooting(false)} />}
 
       {/* Top Sticky Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070912]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070912]/85 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-18 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -259,7 +259,7 @@ function ArcadeShell() {
       {/* Mobile Bottom Tab Bar (hidden during active gameplay so touch controls are never obscured) */}
       {!activeGame && (
         <nav
-          className="xl:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#070912]/95 backdrop-blur-xl px-2 py-1.5 grid grid-cols-5 gap-1"
+          className="xl:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#070912]/95 backdrop-blur-xl px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
           aria-label="Mobile Bottom Navigation"
         >
           {(

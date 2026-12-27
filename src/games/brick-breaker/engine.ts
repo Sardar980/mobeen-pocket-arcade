@@ -410,7 +410,7 @@ export function stepBrickBreaker(
       events.push('bounce');
     }
 
-    // Brick collisions
+    // Brick collisions (with clean positional separation to prevent clipping inside steel or moving bricks)
     for (const br of state.bricks) {
       if (br.hp <= 0) continue;
       const closestX = Math.max(br.x, Math.min(b.x, br.x + br.w));
@@ -418,10 +418,16 @@ export function stepBrickBreaker(
       const dx = b.x - closestX;
       const dy = b.y - closestY;
       if (dx * dx + dy * dy <= b.r * b.r) {
-        if (Math.abs(dx) > Math.abs(dy)) {
-          b.vx = dx >= 0 ? Math.abs(b.vx) : -Math.abs(b.vx);
+        const effDx = dx === 0 && dy === 0 ? b.x - (br.x + br.w / 2) : dx;
+        const effDy = dx === 0 && dy === 0 ? b.y - (br.y + br.h / 2) : dy;
+        if (Math.abs(effDx) > Math.abs(effDy)) {
+          const pushRight = effDx >= 0;
+          b.vx = pushRight ? Math.abs(b.vx) : -Math.abs(b.vx);
+          b.x = pushRight ? br.x + br.w + b.r + 0.5 : br.x - b.r - 0.5;
         } else {
-          b.vy = dy >= 0 ? Math.abs(b.vy) : -Math.abs(b.vy);
+          const pushDown = effDy >= 0;
+          b.vy = pushDown ? Math.abs(b.vy) : -Math.abs(b.vy);
+          b.y = pushDown ? br.y + br.h + b.r + 0.5 : br.y - b.r - 0.5;
         }
         const res = damageBrick(state, br, hyperFx);
         events.push(res);

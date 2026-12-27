@@ -227,15 +227,20 @@ export function stepSnakeNeon(state: SnakeNeonState): {
 
   const movingLasers = state.movingLasers.map((l) => {
     if (tickCount % 3 !== 0) return l;
+    const isBlocked = (tx: number, ty: number) =>
+      tx <= 1 ||
+      ty <= 1 ||
+      tx >= state.gridSize - 2 ||
+      ty >= state.gridSize - 2 ||
+      state.obstacles.some((o) => o.x === tx && o.y === ty);
     const lx = l.x + l.dx;
     const ly = l.y + l.dy;
-    const blocked =
-      lx <= 1 ||
-      ly <= 1 ||
-      lx >= state.gridSize - 2 ||
-      ly >= state.gridSize - 2 ||
-      state.obstacles.some((o) => o.x === lx && o.y === ly);
-    if (blocked) return { x: l.x - l.dx, y: l.y - l.dy, dx: -l.dx, dy: -l.dy };
+    if (isBlocked(lx, ly)) {
+      const rx = l.x - l.dx;
+      const ry = l.y - l.dy;
+      if (isBlocked(rx, ry)) return { x: l.x, y: l.y, dx: -l.dx, dy: -l.dy };
+      return { x: rx, y: ry, dx: -l.dx, dy: -l.dy };
+    }
     return { ...l, x: lx, y: ly };
   });
 
@@ -268,8 +273,25 @@ export function stepSnakeNeon(state: SnakeNeonState): {
 
   if (hitWall || hitObstacle || hitSelf) {
     if (state.hasShield) {
-      const safeDir: Direction =
-        direction === 'RIGHT' ? 'DOWN' : direction === 'DOWN' ? 'LEFT' : direction === 'LEFT' ? 'UP' : 'RIGHT';
+      const candidates: Direction[] =
+        direction === 'RIGHT' || direction === 'LEFT'
+          ? ['DOWN', 'UP', direction === 'RIGHT' ? 'LEFT' : 'RIGHT']
+          : ['RIGHT', 'LEFT', direction === 'DOWN' ? 'UP' : 'DOWN'];
+      const isCellSafe = (dir: Direction): boolean => {
+        let cx = head.x + (dir === 'RIGHT' ? 1 : dir === 'LEFT' ? -1 : 0);
+        let cy = head.y + (dir === 'DOWN' ? 1 : dir === 'UP' ? -1 : 0);
+        if (state.arena === 'cyber-grid') {
+          cx = (cx + state.gridSize) % state.gridSize;
+          cy = (cy + state.gridSize) % state.gridSize;
+        } else if (cx < 0 || cy < 0 || cx >= state.gridSize || cy >= state.gridSize) {
+          return false;
+        }
+        if (state.obstacles.some((o) => o.x === cx && o.y === cy)) return false;
+        if (movingLasers.some((l) => l.x === cx && l.y === cy)) return false;
+        if (state.snake.slice(0, -1).some((s) => s.x === cx && s.y === cy)) return false;
+        return true;
+      };
+      const safeDir = candidates.find(isCellSafe) ?? candidates[0];
       return {
         nextState: {
           ...state,

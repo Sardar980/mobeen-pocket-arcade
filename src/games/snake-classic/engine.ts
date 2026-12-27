@@ -207,12 +207,21 @@ export function stepSnakeClassic(state: SnakeClassicState): {
   // Move moving hazards every 3 ticks so player can easily read and dodge them
   const movingHazards = state.movingHazards.map((h) => {
     if (tickCount % 3 !== 0) return h;
-    let hx = h.x + h.dx;
-    let hy = h.y + h.dy;
-    const hitEdge = hx <= 1 || hy <= 1 || hx >= state.gridSize - 2 || hy >= state.gridSize - 2;
-    const hitObs = state.obstacles.some((o) => o.x === hx && o.y === hy);
-    if (hitEdge || hitObs) {
-      return { x: h.x - h.dx, y: h.y - h.dy, dx: -h.dx, dy: -h.dy };
+    const hx = h.x + h.dx;
+    const hy = h.y + h.dy;
+    const isBlocked = (tx: number, ty: number) =>
+      tx <= 1 ||
+      ty <= 1 ||
+      tx >= state.gridSize - 2 ||
+      ty >= state.gridSize - 2 ||
+      state.obstacles.some((o) => o.x === tx && o.y === ty);
+    if (isBlocked(hx, hy)) {
+      const rx = h.x - h.dx;
+      const ry = h.y - h.dy;
+      if (isBlocked(rx, ry)) {
+        return { x: h.x, y: h.y, dx: -h.dx, dy: -h.dy };
+      }
+      return { x: rx, y: ry, dx: -h.dx, dy: -h.dy };
     }
     return { ...h, x: hx, y: hy };
   });
@@ -249,9 +258,26 @@ export function stepSnakeClassic(state: SnakeClassicState): {
 
   if (hitWall || hitSelf || hitObstacle) {
     if (state.hasShield) {
-      // Shield absorbs 1 fatal impact by turning safely or wrapping back to center!
-      const safeDir: Direction =
-        direction === 'RIGHT' ? 'DOWN' : direction === 'DOWN' ? 'LEFT' : direction === 'LEFT' ? 'UP' : 'RIGHT';
+      // Shield absorbs 1 fatal impact by choosing a verified safe perpendicular direction (handles corners cleanly)
+      const candidates: Direction[] =
+        direction === 'RIGHT' || direction === 'LEFT'
+          ? ['DOWN', 'UP', direction === 'RIGHT' ? 'LEFT' : 'RIGHT']
+          : ['RIGHT', 'LEFT', direction === 'DOWN' ? 'UP' : 'DOWN'];
+      const isCellSafe = (dir: Direction): boolean => {
+        let cx = head.x + (dir === 'RIGHT' ? 1 : dir === 'LEFT' ? -1 : 0);
+        let cy = head.y + (dir === 'DOWN' ? 1 : dir === 'UP' ? -1 : 0);
+        if (state.wrapWalls) {
+          cx = (cx + state.gridSize) % state.gridSize;
+          cy = (cy + state.gridSize) % state.gridSize;
+        } else if (cx < 0 || cy < 0 || cx >= state.gridSize || cy >= state.gridSize) {
+          return false;
+        }
+        if (state.obstacles.some((o) => o.x === cx && o.y === cy)) return false;
+        if (movingHazards.some((h) => h.x === cx && h.y === cy)) return false;
+        if (state.snake.slice(0, -1).some((seg) => seg.x === cx && seg.y === cy)) return false;
+        return true;
+      };
+      const safeDir = candidates.find(isCellSafe) ?? candidates[0];
       return {
         nextState: {
           ...state,
@@ -295,13 +321,15 @@ export function stepSnakeClassic(state: SnakeClassicState): {
     event = 'eat';
     food = spawnFreeCell(state.gridSize, occupiedAll);
 
-    if (foodEaten % 3 === 0 && !bonusFood) {
+    const isBonusHunt = state.levelConfig.objectiveType === 'bonus-hunt';
+    const spawnCadence = isBonusHunt ? 2 : 3;
+    if (foodEaten % spawnCadence === 0 && !bonusFood) {
       const bCell = spawnFreeCell(state.gridSize, [...occupiedAll, food]);
-      const kinds: SnakePickupKind[] =
-        state.levelConfig.objectiveType === 'bonus-hunt'
-          ? ['bonus-bug', 'bonus-bug', 'coin', 'slow-mo']
-          : ['bonus-bug', 'coin', 'slow-mo', 'shield'];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const needsBug = isBonusHunt && bonusCollected < state.levelConfig.targetBonus;
+      const kinds: SnakePickupKind[] = ['bonus-bug', 'coin', 'slow-mo', 'shield'];
+      const kind: SnakePickupKind = needsBug
+        ? 'bonus-bug'
+        : kinds[Math.floor(Math.random() * kinds.length)];
       bonusFood = { ...bCell, kind, ttl: Math.max(26, state.gridSize * 2) };
     }
   } else if (willEatBonus && state.bonusFood) {

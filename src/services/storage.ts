@@ -762,7 +762,7 @@ export function recordVerifiedSession(
       milestoneBonusCoins = lvlMeta.milestoneBonusCoins;
       milestoneBonusXp = lvlMeta.milestoneBonusXp;
       if (levelNum === 10 || levelNum === 50 || levelNum === 100) {
-        nextBadges.add(`${GAME_MAP[result.gameId].title.split(' ')[0]} L${levelNum}`);
+        nextBadges.add(`${GAME_MAP[result.gameId].title} L${levelNum}`);
       }
     }
 
@@ -878,8 +878,8 @@ export function recordVerifiedSession(
     totalLevelsCompleted: levelCounts.total,
     perfectLevelsTotal: levelCounts.perfect,
     bossLevelsTotal: levelCounts.boss,
-    mazeClearsTotal: state.mazeClearsTotal + (result.gameId === 'maze-escape' && didCompleteLevel ? 1 : 0),
-    memoryClearsTotal: state.memoryClearsTotal + (result.gameId === 'memory-master' && didCompleteLevel ? 1 : 0),
+    mazeClearsTotal: state.mazeClearsTotal + (result.gameId === 'maze-escape' && (didCompleteLevel || result.completed) ? 1 : 0),
+    memoryClearsTotal: state.memoryClearsTotal + (result.gameId === 'memory-master' && (didCompleteLevel || result.completed) ? 1 : 0),
     pongWinsTotal: state.pongWinsTotal + (result.gameId === 'pong-duel' && result.metrics.wonMatch ? 1 : 0),
     spaceBossesDefeatedTotal:
       state.spaceBossesDefeatedTotal +
@@ -890,7 +890,7 @@ export function recordVerifiedSession(
     foodEatenTotal: state.foodEatenTotal + (result.metrics.foodEaten ?? 0),
   };
 
-  // Evaluate all 108 Missions
+  // Evaluate all 112 Missions
   const nextMissions: Record<string, MissionState> = { ...intermediateState.missions };
   const newlyCompletedMissions: MissionDefinition[] = [];
   for (const mission of MISSIONS_CATALOG) {
