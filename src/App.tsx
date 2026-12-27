@@ -75,9 +75,10 @@ function ArcadeShell() {
 
   return (
     <div
+      data-pixel-theme={state.equipped['pixel-theme']}
       className={`min-h-screen w-full overflow-x-hidden flex flex-col ${bgThemeClass} ${
         state.settings.crtScanlines ? 'crt-scanlines' : ''
-      }`}
+      } ${state.settings.reducedMotion ? 'reduced-motion' : ''}`}
     >
       {booting && <BootLoadingScreen onDone={() => setBooting(false)} />}
 
@@ -208,7 +209,11 @@ function ArcadeShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-7 pb-24 xl:pb-10">
+      <main
+        className={`flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-7 ${
+          activeGame ? 'pb-8' : 'pb-24 xl:pb-10'
+        }`}
+      >
         {activeGame ? (
           <GameArenaView
             gameId={activeGame}
@@ -235,7 +240,11 @@ function ArcadeShell() {
       </main>
 
       {/* Footer with Consistent Creator Branding */}
-      <footer className="border-t border-slate-800/70 bg-[#05070e]/90 py-5 px-4 pb-24 xl:pb-6">
+      <footer
+        className={`border-t border-slate-800/70 bg-[#05070e]/90 py-5 px-4 ${
+          activeGame ? 'pb-6' : 'pb-24 xl:pb-6'
+        }`}
+      >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <p className="font-display text-xs font-bold tracking-wider text-cyan-300">
             {PLATFORM_TITLE} • 8 PLAYABLE RETRO & NEON GAMES
@@ -246,40 +255,42 @@ function ArcadeShell() {
         </div>
       </footer>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav
-        className="xl:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#070912]/95 backdrop-blur-xl px-2 py-1.5 grid grid-cols-5 gap-1"
-        aria-label="Mobile Bottom Navigation"
-      >
-        {(
-          [
-            { id: 'hub', label: 'Games', icon: Gamepad2 },
-            { id: 'missions', label: 'Missions', icon: Target },
-            { id: 'store', label: 'Store', icon: ShoppingBag },
-            { id: 'leaderboard', label: 'Ranks', icon: Trophy },
-            { id: 'profile', label: 'Profile', icon: User },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const isActive = !activeGame && activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleNav(tab.id)}
-              className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-                isActive ? 'text-cyan-300 bg-cyan-400/10' : 'text-slate-400'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-              {tab.id === 'missions' && claimableMissions > 0 && (
-                <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-amber-400" />
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Mobile Bottom Tab Bar (hidden during active gameplay so touch controls are never obscured) */}
+      {!activeGame && (
+        <nav
+          className="xl:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#070912]/95 backdrop-blur-xl px-2 py-1.5 grid grid-cols-5 gap-1"
+          aria-label="Mobile Bottom Navigation"
+        >
+          {(
+            [
+              { id: 'hub', label: 'Games', icon: Gamepad2 },
+              { id: 'missions', label: 'Missions', icon: Target },
+              { id: 'store', label: 'Store', icon: ShoppingBag },
+              { id: 'leaderboard', label: 'Ranks', icon: Trophy },
+              { id: 'profile', label: 'Profile', icon: User },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleNav(tab.id)}
+                className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+                  isActive ? 'text-cyan-300 bg-cyan-400/10' : 'text-slate-400'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+                {tab.id === 'missions' && claimableMissions > 0 && (
+                  <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Live Toast Notifications */}
       {toasts.length > 0 && (

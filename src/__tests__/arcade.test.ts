@@ -22,10 +22,13 @@ import { createSpaceDefenderState, spawnWaveEnemies, stepSpaceDefender } from '.
 import {
   claimMissionRewardState,
   createInitialState,
+  normalizeDateRollovers,
   purchaseStoreItemState,
   recordVerifiedSession,
+  validateAndParseBackup,
   validateSessionResult,
 } from '../services/storage';
+import { exportProfileBackup } from '../services/cloudInterface';
 
 describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () => {
   it('Game 1: Snake Classic moves, eats food, grows, and detects wall collision', () => {
@@ -242,5 +245,62 @@ describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () =
 
     const buyDuplicate = purchaseStoreItemState(buy1.nextState, 'avatar-pixel-knight');
     expect(buyDuplicate.ok).toBe(false);
+
+    // Insufficient coins must reject purchase cleanly without deducting coins
+    const poorState = {
+      ...buy1.nextState,
+      profile: { ...buy1.nextState.profile, coins: 10 },
+    };
+    const buyTooExpensive = purchaseStoreItemState(poorState, 'avatar-crown-master');
+    expect(buyTooExpensive.ok).toBe(false);
+    expect(buyTooExpensive.nextState.profile.coins).toBe(10);
+  });
+
+  it('Backup & Rollover: exports/restores valid backups and safely rejects corrupted or tampered JSON', () => {
+    let state = createInitialState();
+    state.profile.displayName = 'SARDAR BACKUP';
+    state = recordVerifiedSession(state, {
+      gameId: 'road-rush',
+      score: 640,
+      durationSeconds: 32,
+      completed: false,
+      metrics: { distanceMeters: 920, coinsCollected: 12 },
+      timestamp: Date.now(),
+    }).nextState;
+
+    // Valid roundtrip export -> parse
+    const exported = exportProfileBackup(state);
+    const parsed = validateAndParseBackup(exported);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.profile.displayName).toBe('SARDAR BACKUP');
+      expect(parsed.state.stats['road-rush'].highScore).toBe(640);
+    }
+
+    // Corrupted JSON syntax
+    expect(validateAndParseBackup('{not valid json').ok).toBe(false);
+    // Wrong platform
+    expect(validateAndParseBackup(JSON.stringify({ platform: 'OTHER', data: state })).ok).toBe(false);
+    // Negative coins tampering
+    const negCoins = JSON.parse(exported);
+    negCoins.data.profile.coins = -500;
+    expect(validateAndParseBackup(JSON.stringify(negCoins)).ok).toBe(false);
+    // Out-of-bounds tampered high score
+    const badScore = JSON.parse(exported);
+    badScore.data.stats['snake-classic'].highScore = 9999999;
+    expect(validateAndParseBackup(JSON.stringify(badScore)).ok).toBe(false);
+
+    // Daily & weekly rollover resets daily/weekly counters while preserving high scores & coins
+    const staleDateState = {
+      ...state,
+      dailyDateKey: '2020-01-01',
+      weeklyDateKey: '2020-W01',
+      dailyGamesPlayed: 5,
+      weeklyGamesPlayed: 15,
+    };
+    const rolled = normalizeDateRollovers(staleDateState);
+    expect(rolled.dailyGamesPlayed).toBe(0);
+    expect(rolled.weeklyGamesPlayed).toBe(0);
+    expect(rolled.stats['road-rush'].highScore).toBe(640);
   });
 });

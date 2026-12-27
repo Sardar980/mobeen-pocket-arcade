@@ -6,7 +6,10 @@ import {
   getLevelInfo,
   getStoreItem,
   MISSIONS_CATALOG,
+  STORE_CATALOG,
 } from '../data/catalog';
+
+const STORE_CATALOG_IDS = STORE_CATALOG.map((item) => item.id);
 import type {
   ArcadeStateSnapshot,
   GameId,
@@ -158,67 +161,243 @@ export function normalizeDateRollovers(state: ArcadeStateSnapshot): ArcadeStateS
   return next;
 }
 
+export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>): ArcadeStateSnapshot {
+  const base = createInitialState();
+  const validStoreIds = new Set(DEFAULT_OWNED_IDS);
+  // Dynamically allow any known store item ID
+  for (const id of STORE_CATALOG_IDS) validStoreIds.add(id);
+
+  const mergedStats = createEmptyStats();
+  for (const game of GAMES_CATALOG) {
+    const rawStat = parsed.stats?.[game.id];
+    if (rawStat && typeof rawStat === 'object') {
+      const safePlays =
+        typeof rawStat.plays === 'number' && Number.isFinite(rawStat.plays) && rawStat.plays >= 0
+          ? Math.floor(rawStat.plays)
+          : 0;
+      const safeHigh =
+        typeof rawStat.highScore === 'number' &&
+        Number.isFinite(rawStat.highScore) &&
+        rawStat.highScore >= 0 &&
+        rawStat.highScore <= game.maxValidScore
+          ? Math.floor(rawStat.highScore)
+          : 0;
+      const safeTotal =
+        typeof rawStat.totalScore === 'number' && Number.isFinite(rawStat.totalScore) && rawStat.totalScore >= 0
+          ? Math.floor(rawStat.totalScore)
+          : safeHigh;
+
+      mergedStats[game.id] = {
+        ...mergedStats[game.id],
+        ...rawStat,
+        plays: safePlays,
+        highScore: safeHigh,
+        totalScore: Math.max(safeHigh, safeTotal),
+      };
+    }
+  }
+
+  const mergedLeaderboard = createEmptyLeaderboard();
+  for (const game of GAMES_CATALOG) {
+    if (Array.isArray(parsed.leaderboard?.[game.id])) {
+      mergedLeaderboard[game.id] = parsed.leaderboard[game.id]
+        .filter(
+          (e) =>
+            e &&
+            typeof e === 'object' &&
+            typeof e.score === 'number' &&
+            Number.isFinite(e.score) &&
+            e.score >= 0 &&
+            e.score <= game.maxValidScore &&
+            typeof e.playerName === 'string'
+        )
+        .slice(0, 15)
+        .map((e) => ({
+          ...e,
+          gameId: game.id,
+          score: Math.floor(e.score),
+          playerName: e.playerName.slice(0, 20) || 'ARCADE PLAYER',
+          source: 'local-guest' as const,
+        }));
+    }
+  }
+
+  const mergedMissions = createEmptyMissions();
+  for (const m of MISSIONS_CATALOG) {
+    const rawM = parsed.missions?.[m.id];
+    if (rawM && typeof rawM === 'object') {
+      const safeProgress =
+        typeof rawM.progress === 'number' && Number.isFinite(rawM.progress)
+          ? Math.min(m.target, Math.max(0, Math.floor(rawM.progress)))
+          : 0;
+      mergedMissions[m.id] = {
+        progress: safeProgress,
+        completed: Boolean(rawM.completed) && safeProgress >= m.target,
+        claimed: Boolean(rawM.claimed) && Boolean(rawM.completed) && safeProgress >= m.target,
+        completedAt: typeof rawM.completedAt === 'number' ? rawM.completedAt : undefined,
+        claimedAt: typeof rawM.claimedAt === 'number' ? rawM.claimedAt : undefined,
+      };
+    }
+  }
+
+  const rawInventory = Array.isArray(parsed.inventory)
+    ? parsed.inventory.filter((id): id is string => typeof id === 'string' && validStoreIds.has(id))
+    : [];
+  const inventorySet = new Set<string>([...DEFAULT_OWNED_IDS, ...rawInventory]);
+
+  const rawEquipped = (parsed.equipped ?? {}) as Partial<ArcadeStateSnapshot['equipped']>;
+  const pickOwned = (cat: keyof ArcadeStateSnapshot['equipped'], fallback: string) => {
+    const candidate = rawEquipped[cat];
+    return typeof candidate === 'string' && inventorySet.has(candidate) ? candidate : fallback;
+  };
+
+  const safeXp =
+    typeof parsed.profile?.xp === 'number' && Number.isFinite(parsed.profile.xp) && parsed.profile.xp >= 0
+      ? Math.min(10_000_000, Math.floor(parsed.profile.xp))
+      : base.profile.xp;
+  const safeCoins =
+    typeof parsed.profile?.coins === 'number' && Number.isFinite(parsed.profile.coins) && parsed.profile.coins >= 0
+      ? Math.min(10_000_000, Math.floor(parsed.profile.coins))
+      : base.profile.coins;
+
+  const hydrated: ArcadeStateSnapshot = {
+    ...base,
+    ...parsed,
+    version: SCHEMA_VERSION,
+    profile: {
+      ...base.profile,
+      ...(parsed.profile ?? {}),
+      displayName:
+        typeof parsed.profile?.displayName === 'string' && parsed.profile.displayName.trim().length > 0
+          ? parsed.profile.displayName.trim().slice(0, 20)
+          : base.profile.displayName,
+      mode: parsed.profile?.mode === 'local-account' ? 'local-account' : 'guest',
+      xp: safeXp,
+      coins: safeCoins,
+      totalCoinsEarned: Math.max(
+        safeCoins,
+        typeof parsed.profile?.totalCoinsEarned === 'number' && Number.isFinite(parsed.profile.totalCoinsEarned)
+          ? Math.floor(parsed.profile.totalCoinsEarned)
+          : safeCoins
+      ),
+      title: getLevelInfo(safeXp).rankTitle,
+      badges: Array.isArray(parsed.profile?.badges)
+        ? Array.from(new Set(parsed.profile.badges.filter((b): b is string => typeof b === 'string').slice(0, 30)))
+        : base.profile.badges,
+    },
+    inventory: Array.from(inventorySet),
+    equipped: {
+      'snake-skin': pickOwned('snake-skin', base.equipped['snake-skin']),
+      'ship-skin': pickOwned('ship-skin', base.equipped['ship-skin']),
+      'vehicle-skin': pickOwned('vehicle-skin', base.equipped['vehicle-skin']),
+      'pixel-theme': pickOwned('pixel-theme', base.equipped['pixel-theme']),
+      avatar: pickOwned('avatar', base.equipped.avatar),
+      background: pickOwned('background', base.equipped.background),
+      effect: pickOwned('effect', base.equipped.effect),
+    },
+    stats: mergedStats,
+    leaderboard: mergedLeaderboard,
+    missions: mergedMissions,
+    achievements:
+      parsed.achievements && typeof parsed.achievements === 'object' && !Array.isArray(parsed.achievements)
+        ? parsed.achievements
+        : {},
+    settings: {
+      ...base.settings,
+      ...(parsed.settings ?? {}),
+      audio: {
+        ...base.settings.audio,
+        ...(parsed.settings?.audio ?? {}),
+      },
+    },
+    recentGames: Array.isArray(parsed.recentGames)
+      ? parsed.recentGames.filter((id): id is GameId => id in GAME_MAP).slice(0, 8)
+      : [],
+    totalGamesPlayed:
+      typeof parsed.totalGamesPlayed === 'number' && Number.isFinite(parsed.totalGamesPlayed) && parsed.totalGamesPlayed >= 0
+        ? Math.floor(parsed.totalGamesPlayed)
+        : 0,
+  };
+
+  return normalizeDateRollovers(hydrated);
+}
+
+export function validateAndParseBackup(
+  jsonText: string
+): { ok: true; state: ArcadeStateSnapshot } | { ok: false; error: string } {
+  if (!jsonText || typeof jsonText !== 'string') {
+    return { ok: false, error: 'Backup content is empty.' };
+  }
+  if (jsonText.length > 262_144) {
+    return { ok: false, error: 'Backup file exceeds 256 KB safety limit.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: 'Invalid JSON syntax.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Backup root must be a JSON object.' };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  if ('platform' in root && root.platform !== 'MOBEEN POCKET ARCADE') {
+    return { ok: false, error: 'Backup is not from MOBEEN POCKET ARCADE.' };
+  }
+
+  const candidate = (root.data ?? root) as Record<string, unknown>;
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return { ok: false, error: 'Missing backup data object.' };
+  }
+
+  const profile = candidate.profile as Record<string, unknown> | undefined;
+  const stats = candidate.stats as Record<string, unknown> | undefined;
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    return { ok: false, error: 'Backup is missing valid profile data.' };
+  }
+  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) {
+    return { ok: false, error: 'Backup is missing valid game stats.' };
+  }
+  if (typeof profile.displayName !== 'string' || profile.displayName.trim().length === 0) {
+    return { ok: false, error: 'Profile displayName is missing or invalid.' };
+  }
+  if (typeof profile.xp !== 'number' || !Number.isFinite(profile.xp) || profile.xp < 0) {
+    return { ok: false, error: 'Profile XP value is corrupted or negative.' };
+  }
+  if (typeof profile.coins !== 'number' || !Number.isFinite(profile.coins) || profile.coins < 0) {
+    return { ok: false, error: 'Profile coins value is corrupted or negative.' };
+  }
+
+  // Reject blatantly tampered game high scores above maxValidScore
+  for (const game of GAMES_CATALOG) {
+    const gStat = stats[game.id] as Record<string, unknown> | undefined;
+    if (gStat && typeof gStat === 'object') {
+      if (
+        typeof gStat.highScore === 'number' &&
+        (!Number.isFinite(gStat.highScore) || gStat.highScore < 0 || gStat.highScore > game.maxValidScore)
+      ) {
+        return { ok: false, error: `Tampered high score detected for ${game.title}.` };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    state: sanitizeAndHydrateSnapshot(candidate as Partial<ArcadeStateSnapshot>),
+  };
+}
+
 export function loadArcadeState(): ArcadeStateSnapshot {
   if (typeof window === 'undefined') return createInitialState();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<ArcadeStateSnapshot>;
-    const base = createInitialState();
-
-    const mergedStats = createEmptyStats();
-    for (const game of GAMES_CATALOG) {
-      if (parsed.stats?.[game.id]) {
-        mergedStats[game.id] = { ...mergedStats[game.id], ...parsed.stats[game.id] };
-      }
-    }
-
-    const mergedLeaderboard = createEmptyLeaderboard();
-    for (const game of GAMES_CATALOG) {
-      if (Array.isArray(parsed.leaderboard?.[game.id])) {
-        mergedLeaderboard[game.id] = parsed.leaderboard[game.id].slice(0, 15);
-      }
-    }
-
-    const mergedMissions = createEmptyMissions();
-    for (const m of MISSIONS_CATALOG) {
-      if (parsed.missions?.[m.id]) {
-        mergedMissions[m.id] = { ...mergedMissions[m.id], ...parsed.missions[m.id] };
-      }
-    }
-
-    const inventorySet = new Set<string>([...DEFAULT_OWNED_IDS, ...(parsed.inventory ?? [])]);
-
-    const hydrated: ArcadeStateSnapshot = {
-      ...base,
-      ...parsed,
-      version: SCHEMA_VERSION,
-      profile: {
-        ...base.profile,
-        ...(parsed.profile ?? {}),
-        xp: Math.max(0, Math.floor(parsed.profile?.xp ?? base.profile.xp)),
-        coins: Math.max(0, Math.floor(parsed.profile?.coins ?? base.profile.coins)),
-      },
-      inventory: Array.from(inventorySet),
-      equipped: { ...base.equipped, ...(parsed.equipped ?? {}) },
-      stats: mergedStats,
-      leaderboard: mergedLeaderboard,
-      missions: mergedMissions,
-      achievements: parsed.achievements ?? {},
-      settings: {
-        ...base.settings,
-        ...(parsed.settings ?? {}),
-        audio: {
-          ...base.settings.audio,
-          ...(parsed.settings?.audio ?? {}),
-        },
-      },
-      recentGames: Array.isArray(parsed.recentGames)
-        ? parsed.recentGames.filter((id): id is GameId => id in GAME_MAP).slice(0, 8)
-        : [],
-    };
-
-    return normalizeDateRollovers(hydrated);
+    if (!parsed || typeof parsed !== 'object') return createInitialState();
+    return sanitizeAndHydrateSnapshot(parsed);
   } catch {
     return createInitialState();
   }

@@ -120,31 +120,32 @@ export function LeaderboardPage({ onLaunchGame }: { onLaunchGame: (id: GameId) =
         )}
       </div>
 
-      {/* Future Supabase Architecture Readiness Panel */}
-      <div className="glass-panel rounded-3xl p-5 border-slate-700/70">
+      {/* Cloud Sync & Global Leaderboard Status Panel */}
+      <div className="glass-panel rounded-3xl p-5 border-amber-500/30">
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-xl bg-slate-800 border border-slate-700 shrink-0">
-            <Database className="w-5 h-5 text-cyan-300" />
+            <Database className="w-5 h-5 text-amber-300" />
           </div>
-          <div className="space-y-1.5 text-xs">
+          <div className="space-y-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-display font-bold text-sm text-white">
-                Future Cloud Sync & Global Leaderboard Architecture (Supabase-Ready)
+                Global Cloud Leaderboard & Sync
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] text-slate-300 flex items-center gap-1">
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/45 text-[10px] font-mono-arcade font-bold text-rose-200 flex items-center gap-1">
                 <CloudOff className="w-3 h-3" />
-                Offline Guest Active
+                CLOUD SYNC: NOT CONNECTED
               </span>
             </div>
-            <p className="text-slate-400 leading-relaxed">
-              This release runs 100% locally without requiring credentials or internet access. Clean typed interfaces (
-              <code className="text-cyan-300">CloudSyncAdapter</code>) are ready for future Supabase Authentication,
-              Profiles, Global Score Submissions, and Cross-Device Sync across tables:{' '}
-              <span className="font-mono-arcade text-slate-300">
-                {Object.keys(SUPABASE_READY_SCHEMA.tables).join(', ')}
-              </span>
-              .
+            <p className="text-slate-300 leading-relaxed">
+              Guest Mode is active and works 100% offline. All rankings shown above are{' '}
+              <strong className="text-white">Local Device Scores only</strong> — no fake global scores or fake online players are displayed.
             </p>
+            <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 font-mono-arcade text-[11px] text-slate-300 space-y-1">
+              <p className="text-cyan-300 font-bold">To connect Supabase in a dedicated project:</p>
+              <p>1. Run <code className="text-amber-300">supabase/schema.sql</code> in Supabase SQL Editor (enables RLS + anti-cheat score trigger).</p>
+              <p>2. Set env vars: <code className="text-emerald-300">VITE_SUPABASE_URL</code> &amp; <code className="text-emerald-300">VITE_SUPABASE_PUBLISHABLE_KEY</code>.</p>
+              <p>3. Tables prepared: {Object.keys(SUPABASE_READY_SCHEMA.tables).join(', ')}.</p>
+            </div>
           </div>
         </div>
       </div>

@@ -103,11 +103,47 @@
   animation: floatSlow 4s ease-in-out infinite;
 }
 
-/* Prevent scroll bleed during touch gameplay */
+/* Prevent scroll bleed & pull-to-refresh during touch gameplay */
 .touch-game-surface {
   touch-action: none;
+  overscroll-behavior: contain;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Pixel Theme accents equipped from Arcade Store */
+[data-pixel-theme='pixel-theme-obsidian'] {
+  --arcade-trim-border: rgba(0, 245, 212, 0.28);
+  --arcade-trim-glow: rgba(0, 245, 212, 0.14);
+}
+
+[data-pixel-theme='pixel-theme-handheld-green'] {
+  --arcade-trim-border: rgba(0, 230, 118, 0.48);
+  --arcade-trim-glow: rgba(0, 230, 118, 0.22);
+}
+
+[data-pixel-theme='pixel-theme-handheld-green'] .glass-panel {
+  border-color: rgba(0, 230, 118, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 18px rgba(0, 230, 118, 0.08), inset 0 1px 0 rgba(0, 230, 118, 0.14);
+}
+
+[data-pixel-theme='pixel-theme-sunset-84'] {
+  --arcade-trim-border: rgba(255, 62, 138, 0.48);
+  --arcade-trim-glow: rgba(255, 209, 102, 0.22);
+}
+
+[data-pixel-theme='pixel-theme-sunset-84'] .glass-panel {
+  border-color: rgba(255, 62, 138, 0.3);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(255, 62, 138, 0.1), inset 0 1px 0 rgba(255, 209, 102, 0.14);
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
 }
 
 /* Theme variants equipped from Arcade Store */

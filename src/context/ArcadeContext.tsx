@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
 import { getStoreItem } from '../data/catalog';
 import { createCloudAdapter } from '../services/cloudInterface';
@@ -9,6 +9,7 @@ import {
   purchaseStoreItemState,
   recordVerifiedSession,
   saveArcadeState,
+  validateAndParseBackup,
 } from '../services/storage';
 import type {
   AppSettings,
@@ -48,7 +49,7 @@ interface ArcadeContextValue {
   updateAudioSettings: (partial: Partial<AudioSettings>) => void;
   updateAppSettings: (partial: Partial<Omit<AppSettings, 'audio'>>) => void;
   resetAllData: () => void;
-  importStateJson: (jsonText: string) => boolean;
+  importStateJson: (jsonText: string) => { ok: boolean; error?: string };
   canInstallPwa: boolean;
   triggerPwaInstall: () => Promise<void>;
 }
@@ -57,13 +58,21 @@ const ArcadeContext = createContext<ArcadeContextValue | null>(null);
 
 export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ArcadeStateSnapshot>(() => loadArcadeState());
+  const stateRef = useRef<ArcadeStateSnapshot>(state);
   const [lastSummary, setLastSummary] = useState<SessionRewardSummary | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const cloudAdapter = useMemo(() => createCloudAdapter(), []);
 
-  // Sync audio engine & persistence whenever state changes
+  // Keep stateRef strictly synchronized and persist to localStorage + audio engine
+  const commitState = useCallback((next: ArcadeStateSnapshot) => {
+    stateRef.current = next;
+    setState(next);
+    saveArcadeState(next);
+  }, []);
+
   useEffect(() => {
+    stateRef.current = state;
     saveArcadeState(state);
     soundEngine.updateSettings(state.settings.audio);
   }, [state]);
@@ -92,148 +101,130 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
 
   const submitGameSession = useCallback(
     (result: GameSessionResult): SessionRewardSummary | null => {
-      let computedSummary: SessionRewardSummary | null = null;
-      setState((prev) => {
-        const { nextState, summary } = recordVerifiedSession(prev, result);
-        computedSummary = summary;
-        return nextState;
-      });
+      const { nextState, summary } = recordVerifiedSession(stateRef.current, result);
+      if (!summary) return null;
 
-      if (computedSummary) {
-        const summary = computedSummary as SessionRewardSummary;
-        setLastSummary(summary);
-        if (summary.newlyUnlockedAchievements.length > 0) {
-          soundEngine.play('achievement');
-          for (const ach of summary.newlyUnlockedAchievements) {
-            pushToast({
-              title: `Achievement Unlocked: ${ach.title}`,
-              subtitle: `+${ach.xpReward} XP • +${ach.coinReward} Coins`,
-              tone: 'gold',
-            });
-          }
-        }
-        if (summary.newlyCompletedMissions.length > 0) {
-          for (const m of summary.newlyCompletedMissions) {
-            pushToast({
-              title: `Mission Complete: ${m.title}`,
-              subtitle: `Claim +${m.coinReward} Coins in Mission Center!`,
-              tone: 'green',
-            });
-          }
-        }
-        if (summary.leveledUp) {
-          soundEngine.play('levelup');
+      commitState(nextState);
+      setLastSummary(summary);
+
+      if (summary.newlyUnlockedAchievements.length > 0) {
+        soundEngine.play('achievement');
+        for (const ach of summary.newlyUnlockedAchievements) {
           pushToast({
-            title: `Level Up! Welcome to Level ${summary.newLevel}`,
-            subtitle: 'Your Arcade Rank has increased!',
-            tone: 'purple',
+            title: `Achievement Unlocked: ${ach.title}`,
+            subtitle: `+${ach.xpReward} XP • +${ach.coinReward} Coins`,
+            tone: 'gold',
           });
         }
       }
+      if (summary.newlyCompletedMissions.length > 0) {
+        for (const m of summary.newlyCompletedMissions) {
+          pushToast({
+            title: `Mission Complete: ${m.title}`,
+            subtitle: `Claim +${m.coinReward} Coins in Mission Center!`,
+            tone: 'green',
+          });
+        }
+      }
+      if (summary.leveledUp) {
+        soundEngine.play('levelup');
+        pushToast({
+          title: `Level Up! Welcome to Level ${summary.newLevel}`,
+          subtitle: 'Your Arcade Rank has increased!',
+          tone: 'purple',
+        });
+      }
 
-      return computedSummary;
+      return summary;
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
   const claimMission = useCallback(
     (missionId: string): boolean => {
-      let didClaim = false;
-      let earnedCoins = 0;
-      let earnedXp = 0;
-      setState((prev) => {
-        const res = claimMissionRewardState(prev, missionId);
-        didClaim = res.claimed;
-        earnedCoins = res.coins;
-        earnedXp = res.xp;
-        return res.nextState;
+      const res = claimMissionRewardState(stateRef.current, missionId);
+      if (!res.claimed) return false;
+
+      commitState(res.nextState);
+      soundEngine.play('coin');
+      pushToast({
+        title: 'Mission Reward Claimed!',
+        subtitle: `+${res.xp} XP • +${res.coins} Coins added to wallet`,
+        tone: 'gold',
       });
-      if (didClaim) {
-        soundEngine.play('coin');
-        pushToast({
-          title: 'Mission Reward Claimed!',
-          subtitle: `+${earnedXp} XP • +${earnedCoins} Coins added to wallet`,
-          tone: 'gold',
-        });
-      }
-      return didClaim;
+      return true;
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
   const buyStoreItem = useCallback(
     (itemId: string): { ok: boolean; error?: string } => {
-      let outcome: { ok: boolean; error?: string } = { ok: false, error: 'Failed' };
       const item = getStoreItem(itemId);
-      setState((prev) => {
-        const res = purchaseStoreItemState(prev, itemId);
-        outcome = { ok: res.ok, error: res.error };
-        return res.nextState;
-      });
-      if (outcome.ok && item) {
+      const res = purchaseStoreItemState(stateRef.current, itemId);
+      if (!res.ok) {
+        if (res.error) {
+          pushToast({
+            title: 'Cannot Purchase Item',
+            subtitle: res.error,
+            tone: 'rose',
+          });
+        }
+        return { ok: false, error: res.error };
+      }
+
+      commitState(res.nextState);
+      if (item) {
         soundEngine.play('purchase');
         pushToast({
           title: `Unlocked & Equipped: ${item.name}`,
           subtitle: `-${item.price} Coins`,
           tone: 'cyan',
         });
-      } else if (outcome.error) {
-        pushToast({
-          title: 'Cannot Purchase Item',
-          subtitle: outcome.error,
-          tone: 'rose',
-        });
       }
-      return outcome;
+      return { ok: true };
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
   const equipStoreItem = useCallback(
     (itemId: string): boolean => {
       const item = getStoreItem(itemId);
-      if (!item) return false;
-      let equipped = false;
-      setState((prev) => {
-        if (!prev.inventory.includes(itemId)) return prev;
-        equipped = true;
-        return {
-          ...prev,
-          equipped: {
-            ...prev.equipped,
-            [item.category as StoreCategory]: itemId,
-          },
-        };
+      if (!item || !stateRef.current.inventory.includes(itemId)) return false;
+
+      const next: ArcadeStateSnapshot = {
+        ...stateRef.current,
+        equipped: {
+          ...stateRef.current.equipped,
+          [item.category as StoreCategory]: itemId,
+        },
+      };
+      commitState(next);
+      soundEngine.play('click');
+      pushToast({
+        title: `Equipped ${item.name}`,
+        subtitle: 'Active across your Arcade Hub & Games',
+        tone: 'cyan',
       });
-      if (equipped) {
-        soundEngine.play('click');
-        pushToast({
-          title: `Equipped ${item.name}`,
-          subtitle: 'Active across your Arcade Hub & Games',
-          tone: 'cyan',
-        });
-      }
-      return equipped;
+      return true;
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
   const updateProfile = useCallback(
     (updates: { displayName?: string; email?: string; mode?: 'guest' | 'local-account' }) => {
-      setState((prev) => {
-        const cleanName =
-          updates.displayName !== undefined
-            ? updates.displayName.trim().slice(0, 20) || 'ARCADE PLAYER'
-            : prev.profile.displayName;
-        return {
-          ...prev,
-          profile: {
-            ...prev.profile,
-            displayName: cleanName,
-            email: updates.email !== undefined ? updates.email.trim() : prev.profile.email,
-            mode: updates.mode ?? prev.profile.mode,
-          },
-        };
+      const prev = stateRef.current;
+      const cleanName =
+        updates.displayName !== undefined
+          ? updates.displayName.trim().slice(0, 20) || 'ARCADE PLAYER'
+          : prev.profile.displayName;
+      commitState({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          displayName: cleanName,
+          email: updates.email !== undefined ? updates.email.trim() : prev.profile.email,
+          mode: updates.mode ?? prev.profile.mode,
+        },
       });
       soundEngine.play('click');
       pushToast({
@@ -242,35 +233,43 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         tone: 'green',
       });
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
-  const updateAudioSettings = useCallback((partial: Partial<AudioSettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        audio: {
-          ...prev.settings.audio,
+  const updateAudioSettings = useCallback(
+    (partial: Partial<AudioSettings>) => {
+      const prev = stateRef.current;
+      commitState({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          audio: {
+            ...prev.settings.audio,
+            ...partial,
+          },
+        },
+      });
+    },
+    [commitState]
+  );
+
+  const updateAppSettings = useCallback(
+    (partial: Partial<Omit<AppSettings, 'audio'>>) => {
+      const prev = stateRef.current;
+      commitState({
+        ...prev,
+        settings: {
+          ...prev.settings,
           ...partial,
         },
-      },
-    }));
-  }, []);
-
-  const updateAppSettings = useCallback((partial: Partial<Omit<AppSettings, 'audio'>>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        ...partial,
-      },
-    }));
-  }, []);
+      });
+    },
+    [commitState]
+  );
 
   const resetAllData = useCallback(() => {
     const fresh = createInitialState();
-    setState(fresh);
+    commitState(fresh);
     setLastSummary(null);
     soundEngine.play('click');
     pushToast({
@@ -278,33 +277,30 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       subtitle: 'Fresh Guest profile initialized.',
       tone: 'purple',
     });
-  }, [pushToast]);
+  }, [commitState, pushToast]);
 
   const importStateJson = useCallback(
-    (jsonText: string): boolean => {
-      try {
-        const parsed = JSON.parse(jsonText);
-        const candidate = parsed?.data ?? parsed;
-        if (!candidate?.profile || !candidate?.stats) return false;
-        saveArcadeState(candidate);
-        setState(loadArcadeState());
-        soundEngine.play('unlock');
+    (jsonText: string): { ok: boolean; error?: string } => {
+      const parsed = validateAndParseBackup(jsonText);
+      if (!parsed.ok) {
         pushToast({
-          title: 'Backup Restored',
-          subtitle: 'Local arcade progress imported successfully.',
-          tone: 'green',
-        });
-        return true;
-      } catch {
-        pushToast({
-          title: 'Import Failed',
-          subtitle: 'Invalid JSON backup file.',
+          title: 'Backup Rejected Safely',
+          subtitle: parsed.error,
           tone: 'rose',
         });
-        return false;
+        return { ok: false, error: parsed.error };
       }
+
+      commitState(parsed.state);
+      soundEngine.play('unlock');
+      pushToast({
+        title: 'Backup Restored',
+        subtitle: 'Local arcade progress verified & imported.',
+        tone: 'green',
+      });
+      return { ok: true };
     },
-    [pushToast]
+    [commitState, pushToast]
   );
 
   const triggerPwaInstall = useCallback(async () => {

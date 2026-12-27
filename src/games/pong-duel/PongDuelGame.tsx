@@ -365,14 +365,20 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
       />
 
       {/* Mobile Dual Touch Paddle Buttons */}
-      <div className="w-full max-w-[560px] flex items-center justify-between gap-4">
+      <div className="w-full max-w-[560px] flex items-center justify-between gap-4 select-none">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-bold text-cyan-300">P1</span>
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.w = true)}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              keysRef.current.w = true;
+            }}
             onPointerUp={() => (keysRef.current.w = false)}
             onPointerLeave={() => (keysRef.current.w = false)}
+            onPointerCancel={() => (keysRef.current.w = false)}
+            onBlur={() => (keysRef.current.w = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-13 h-12 rounded-xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center text-cyan-300 touch-none"
             aria-label="Player 1 Up"
           >
@@ -380,9 +386,15 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
           </button>
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.s = true)}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              keysRef.current.s = true;
+            }}
             onPointerUp={() => (keysRef.current.s = false)}
             onPointerLeave={() => (keysRef.current.s = false)}
+            onPointerCancel={() => (keysRef.current.s = false)}
+            onBlur={() => (keysRef.current.s = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-13 h-12 rounded-xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center text-cyan-300 touch-none"
             aria-label="Player 1 Down"
           >
@@ -395,9 +407,15 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
             <span className="text-[11px] font-bold text-purple-300">P2</span>
             <button
               type="button"
-              onPointerDown={() => (keysRef.current.up = true)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                keysRef.current.up = true;
+              }}
               onPointerUp={() => (keysRef.current.up = false)}
               onPointerLeave={() => (keysRef.current.up = false)}
+              onPointerCancel={() => (keysRef.current.up = false)}
+              onBlur={() => (keysRef.current.up = false)}
+              onContextMenu={(e) => e.preventDefault()}
               className="w-13 h-12 rounded-xl bg-slate-900 border border-purple-500/40 flex items-center justify-center text-purple-300 touch-none"
               aria-label="Player 2 Up"
             >
@@ -405,9 +423,15 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
             </button>
             <button
               type="button"
-              onPointerDown={() => (keysRef.current.down = true)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                keysRef.current.down = true;
+              }}
               onPointerUp={() => (keysRef.current.down = false)}
               onPointerLeave={() => (keysRef.current.down = false)}
+              onPointerCancel={() => (keysRef.current.down = false)}
+              onBlur={() => (keysRef.current.down = false)}
+              onContextMenu={(e) => e.preventDefault()}
               className="w-13 h-12 rounded-xl bg-slate-900 border border-purple-500/40 flex items-center justify-center text-purple-300 touch-none"
               aria-label="Player 2 Down"
             >

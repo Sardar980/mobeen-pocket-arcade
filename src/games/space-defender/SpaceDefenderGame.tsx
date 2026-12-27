@@ -195,6 +195,7 @@ export function SpaceDefenderGame({
       if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keysRef.current.right = true;
       if (e.key === ' ') keysRef.current.fire = true;
       if ((e.key === 'p' || e.key === 'P') && running && !stateRef.current.gameOver) setPaused((p) => !p);
+      if (e.key === 'r' || e.key === 'R') startGame();
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keysRef.current.left = false;
@@ -207,7 +208,7 @@ export function SpaceDefenderGame({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [running]);
+  }, [running, startGame]);
 
   useEffect(() => {
     if (!running || paused || hud.gameOver) return;
@@ -404,13 +405,20 @@ export function SpaceDefenderGame({
       />
 
       {/* Mobile Touch Controls */}
-      <div className="flex items-center justify-between w-full max-w-[440px] gap-3">
+      <div className="flex items-center justify-between w-full max-w-[440px] gap-3 select-none">
         <div className="flex gap-2">
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.left = true)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              keysRef.current.left = true;
+            }}
             onPointerUp={() => (keysRef.current.left = false)}
             onPointerLeave={() => (keysRef.current.left = false)}
+            onPointerCancel={() => (keysRef.current.left = false)}
+            onBlur={() => (keysRef.current.left = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-purple-400 flex items-center justify-center text-purple-300 touch-none"
             aria-label="Move Left"
           >
@@ -418,9 +426,16 @@ export function SpaceDefenderGame({
           </button>
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.right = true)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              keysRef.current.right = true;
+            }}
             onPointerUp={() => (keysRef.current.right = false)}
             onPointerLeave={() => (keysRef.current.right = false)}
+            onPointerCancel={() => (keysRef.current.right = false)}
+            onBlur={() => (keysRef.current.right = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-purple-400 flex items-center justify-center text-purple-300 touch-none"
             aria-label="Move Right"
           >
@@ -429,9 +444,16 @@ export function SpaceDefenderGame({
         </div>
         <button
           type="button"
-          onPointerDown={() => (keysRef.current.fire = true)}
+          onPointerDown={(e) => {
+            if (!e.isPrimary) return;
+            e.preventDefault();
+            keysRef.current.fire = true;
+          }}
           onPointerUp={() => (keysRef.current.fire = false)}
           onPointerLeave={() => (keysRef.current.fire = false)}
+          onPointerCancel={() => (keysRef.current.fire = false)}
+          onBlur={() => (keysRef.current.fire = false)}
+          onContextMenu={(e) => e.preventDefault()}
           className="px-6 h-13 rounded-xl bg-purple-600/30 border border-purple-400/60 active:bg-purple-500/50 text-purple-200 font-bold text-xs flex items-center gap-2 touch-none"
         >
           <Crosshair className="w-4 h-4" />

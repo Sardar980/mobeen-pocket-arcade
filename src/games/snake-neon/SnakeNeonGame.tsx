@@ -338,6 +338,9 @@ export function SnakeNeonGame({
           if (Math.abs(dx) > Math.abs(dy)) handleDirection(dx > 0 ? 'RIGHT' : 'LEFT');
           else handleDirection(dy > 0 ? 'DOWN' : 'UP');
         }}
+        onTouchCancel={() => {
+          swipeRef.current = null;
+        }}
       >
         <canvas ref={canvasRef} width={440} height={440} className="w-full h-auto block aspect-square" />
 

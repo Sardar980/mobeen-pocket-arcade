@@ -71,23 +71,57 @@ export function MemoryMasterGame({ onGameEnd, highScore }: GameComponentProps) {
     };
   }, []);
 
-  const handleCardClick = (index: number) => {
-    if (!started || paused || game.status !== 'playing') return;
-    const { nextState, outcome } = flipMemoryCard(game, index);
-    if (outcome === 'ignored') return;
+  const [focusedIndex, setFocusedIndex] = useState<number>(0);
 
-    setGame(nextState);
-    if (outcome === 'flipped') soundEngine.play('flip');
-    else if (outcome === 'match') soundEngine.play('match');
-    else if (outcome === 'won') soundEngine.play('achievement');
-    else if (outcome === 'mismatch') {
-      soundEngine.play('click');
-      if (mismatchTimerRef.current) window.clearTimeout(mismatchTimerRef.current);
-      mismatchTimerRef.current = window.setTimeout(() => {
-        setGame((curr) => clearMismatchedCards(curr));
-      }, 680);
-    }
-  };
+  const handleCardClick = useCallback(
+    (index: number) => {
+      if (!started || paused || game.status !== 'playing') return;
+      setFocusedIndex(index);
+      const { nextState, outcome } = flipMemoryCard(game, index);
+      if (outcome === 'ignored') return;
+
+      setGame(nextState);
+      if (outcome === 'flipped') soundEngine.play('flip');
+      else if (outcome === 'match') soundEngine.play('match');
+      else if (outcome === 'won') soundEngine.play('achievement');
+      else if (outcome === 'mismatch') {
+        soundEngine.play('click');
+        if (mismatchTimerRef.current) window.clearTimeout(mismatchTimerRef.current);
+        mismatchTimerRef.current = window.setTimeout(() => {
+          setGame((curr) => clearMismatchedCards(curr));
+        }, 680);
+      }
+    },
+    [started, paused, game]
+  );
+
+  // Full keyboard navigation (Arrows + Enter/Space + P pause + R reshuffle)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+        e.preventDefault();
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        startBoard(preset);
+        return;
+      }
+      if ((e.key === 'p' || e.key === 'P') && started && game.status === 'playing') {
+        setPaused((p) => !p);
+        return;
+      }
+      if (!started || paused || game.status !== 'playing') return;
+
+      const total = game.cards.length;
+      const cols = game.cols;
+      if (e.key === 'ArrowRight') setFocusedIndex((i) => (i + 1) % total);
+      else if (e.key === 'ArrowLeft') setFocusedIndex((i) => (i - 1 + total) % total);
+      else if (e.key === 'ArrowDown') setFocusedIndex((i) => (i + cols) % total);
+      else if (e.key === 'ArrowUp') setFocusedIndex((i) => (i - cols + total) % total);
+      else if (e.key === 'Enter' || e.key === ' ') handleCardClick(focusedIndex);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [started, paused, game.status, game.cards.length, game.cols, focusedIndex, handleCardClick, startBoard, preset]);
 
   return (
     <div className="flex flex-col items-center gap-4 w-full max-w-2xl mx-auto">
@@ -167,6 +201,10 @@ export function MemoryMasterGame({ onGameEnd, highScore }: GameComponentProps) {
                 disabled={!started || paused || revealed || game.status !== 'playing'}
                 aria-label={revealed ? `Card ${card.label}` : `Hidden Card ${idx + 1}`}
                 className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center transition-all duration-200 cursor-pointer select-none ${
+                  started && !paused && focusedIndex === idx
+                    ? 'ring-2 ring-cyan-400/80 ring-offset-2 ring-offset-slate-950 '
+                    : ''
+                }${
                   card.matched
                     ? 'bg-emerald-500/15 border-emerald-400/60 shadow-[0_0_15px_rgba(0,230,118,0.2)] scale-[0.98]'
                     : revealed

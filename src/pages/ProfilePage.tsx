@@ -11,6 +11,7 @@ export function ProfilePage() {
   const [emailInput, setEmailInput] = useState(state.profile.email ?? '');
   const [modeInput, setModeInput] = useState<'guest' | 'local-account'>(state.profile.mode);
   const [importText, setImportText] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
 
   const levelInfo = getLevelInfo(state.profile.xp);
@@ -38,6 +39,18 @@ export function ProfilePage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      setImportText(content);
+      setImportError(null);
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="space-y-5">
       {/* Profile Hero */}
@@ -51,6 +64,9 @@ export function ProfilePage() {
               </h1>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
                 {state.profile.mode === 'guest' ? 'GUEST PLAYER (LOCAL)' : 'LOCAL ACCOUNT'}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-[10px] font-mono-arcade text-rose-200">
+                CLOUD: NOT CONNECTED
               </span>
             </div>
             <p className="text-xs sm:text-sm text-cyan-300 font-semibold mt-0.5">
@@ -74,7 +90,10 @@ export function ProfilePage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowImport((v) => !v)}
+            onClick={() => {
+              setImportError(null);
+              setShowImport((v) => !v);
+            }}
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 flex items-center gap-1.5 cursor-pointer"
           >
             <Upload className="w-4 h-4 text-purple-300" />
@@ -85,26 +104,58 @@ export function ProfilePage() {
 
       {showImport && (
         <div className="glass-panel rounded-2xl p-4 space-y-3 border-purple-400/40">
-          <p className="text-xs text-slate-300 font-semibold">Paste your exported JSON backup below:</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-300 font-semibold">
+              Upload a `.json` backup file or paste exported JSON below:
+            </p>
+            <label className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-cyan-300 font-semibold cursor-pointer">
+              Choose JSON File
+              <input type="file" accept=".json,application/json" onChange={handleFileUpload} className="hidden" />
+            </label>
+          </div>
           <textarea
             value={importText}
-            onChange={(e) => setImportText(e.target.value)}
+            onChange={(e) => {
+              setImportText(e.target.value);
+              setImportError(null);
+            }}
             rows={4}
             placeholder='{"platform":"MOBEEN POCKET ARCADE","data":{...}}'
             className="w-full rounded-xl bg-slate-950 border border-slate-700 p-3 text-xs font-mono-arcade text-slate-200 focus:outline-none focus:border-cyan-400"
           />
-          <button
-            type="button"
-            onClick={() => {
-              if (importStateJson(importText)) {
-                setImportText('');
+          {importError && (
+            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-400/35 rounded-xl px-3 py-2">
+              {importError}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const res = importStateJson(importText);
+                if (res.ok) {
+                  setImportText('');
+                  setImportError(null);
+                  setShowImport(false);
+                } else {
+                  setImportError(res.error ?? 'Backup file is corrupted or invalid.');
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white text-xs font-bold cursor-pointer"
+            >
+              Import Local Save
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
                 setShowImport(false);
-              }
-            }}
-            className="px-4 py-2 rounded-xl bg-purple-500 text-white text-xs font-bold cursor-pointer"
-          >
-            Import Local Save
-          </button>
+              }}
+              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 

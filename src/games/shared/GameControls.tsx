@@ -9,6 +9,7 @@ export interface GameComponentProps {
   equippedSnakeSkin?: string;
   equippedShipSkin?: string;
   equippedVehicleSkin?: string;
+  equippedPixelTheme?: string;
   hyperFx?: boolean;
 }
 
@@ -38,28 +39,36 @@ export function TouchDPad({
   const btnClass = `${btnDim} rounded-xl bg-slate-900/90 border border-slate-700/80 flex items-center justify-center shadow-lg touch-none select-none transition-transform active:scale-95 ${colorRing}`;
 
   const trigger = (dir: Direction) => (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     e.preventDefault();
+    e.stopPropagation();
     onDirection(dir);
   };
 
+  const blockMenu = (e: React.MouseEvent) => e.preventDefault();
+
   return (
-    <div className="inline-grid grid-cols-3 gap-1.5 select-none touch-none" aria-label="Directional pad">
+    <div
+      className="inline-grid grid-cols-3 gap-1.5 select-none touch-none"
+      aria-label="Directional pad"
+      onContextMenu={blockMenu}
+    >
       <div />
-      <button type="button" onPointerDown={trigger('UP')} className={btnClass} aria-label="Move Up">
+      <button type="button" onPointerDown={trigger('UP')} onContextMenu={blockMenu} className={btnClass} aria-label="Move Up">
         <ArrowUp className="w-5 h-5" />
       </button>
       <div />
-      <button type="button" onPointerDown={trigger('LEFT')} className={btnClass} aria-label="Move Left">
+      <button type="button" onPointerDown={trigger('LEFT')} onContextMenu={blockMenu} className={btnClass} aria-label="Move Left">
         <ArrowLeft className="w-5 h-5" />
       </button>
       <div className={`${btnDim} rounded-xl bg-slate-950/60 border border-slate-800/70 flex items-center justify-center`}>
         <div className="w-2.5 h-2.5 rounded-full bg-slate-700" />
       </div>
-      <button type="button" onPointerDown={trigger('RIGHT')} className={btnClass} aria-label="Move Right">
+      <button type="button" onPointerDown={trigger('RIGHT')} onContextMenu={blockMenu} className={btnClass} aria-label="Move Right">
         <ArrowRight className="w-5 h-5" />
       </button>
       <div />
-      <button type="button" onPointerDown={trigger('DOWN')} className={btnClass} aria-label="Move Down">
+      <button type="button" onPointerDown={trigger('DOWN')} onContextMenu={blockMenu} className={btnClass} aria-label="Move Down">
         <ArrowDown className="w-5 h-5" />
       </button>
       <div />

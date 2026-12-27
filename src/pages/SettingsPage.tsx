@@ -149,6 +149,24 @@ export function SettingsPage() {
           </button>
         </div>
 
+        <div className="flex items-center justify-between py-2 border-b border-slate-800/80">
+          <div>
+            <p className="text-sm font-semibold text-white">Reduced Motion</p>
+            <p className="text-xs text-slate-400">Disables UI glow pulses and transitions for calmer viewing or battery savings.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => updateAppSettings({ reducedMotion: !state.settings.reducedMotion })}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+              state.settings.reducedMotion
+                ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                : 'bg-slate-800 border-slate-700 text-slate-400'
+            }`}
+          >
+            {state.settings.reducedMotion ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-slate-800/80">
           <div>
             <p className="text-sm font-semibold text-white flex items-center gap-1.5">

@@ -200,11 +200,18 @@ export function RoadRushGame({
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', ' '].includes(e.key)) e.preventDefault();
+      if ((e.key === 'p' || e.key === 'P') && running && !stateRef.current.gameOver) {
+        setPaused((p) => !p);
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        startGame();
+        return;
+      }
       if (!running || paused || stateRef.current.gameOver) return;
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') shiftRoadLane(stateRef.current, -1);
       else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') shiftRoadLane(stateRef.current, 1);
       else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') turboRef.current = true;
-      else if (e.key === 'p' || e.key === 'P') setPaused((p) => !p);
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') turboRef.current = false;
@@ -215,7 +222,7 @@ export function RoadRushGame({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [running, paused]);
+  }, [running, paused, startGame]);
 
   useEffect(() => {
     if (!running || paused || hud.gameOver) return;
@@ -323,6 +330,9 @@ export function RoadRushGame({
           swipeXRef.current = null;
           if (Math.abs(dx) > 22) shiftRoadLane(stateRef.current, dx > 0 ? 1 : -1);
         }}
+        onTouchCancel={() => {
+          swipeXRef.current = null;
+        }}
       >
         <canvas ref={canvasRef} width={420} height={540} className="w-full h-auto block" />
 
@@ -383,11 +393,16 @@ export function RoadRushGame({
       />
 
       {/* Mobile Steering Controls */}
-      <div className="flex items-center justify-between w-full max-w-[420px] gap-2">
+      <div className="flex items-center justify-between w-full max-w-[420px] gap-2 select-none">
         <div className="flex gap-2">
           <button
             type="button"
-            onPointerDown={() => running && !paused && shiftRoadLane(stateRef.current, -1)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              if (running && !paused) shiftRoadLane(stateRef.current, -1);
+            }}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-orange-400 flex items-center justify-center text-orange-300 touch-none"
             aria-label="Steer Left"
           >
@@ -395,7 +410,12 @@ export function RoadRushGame({
           </button>
           <button
             type="button"
-            onPointerDown={() => running && !paused && shiftRoadLane(stateRef.current, 1)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              if (running && !paused) shiftRoadLane(stateRef.current, 1);
+            }}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-orange-400 flex items-center justify-center text-orange-300 touch-none"
             aria-label="Steer Right"
           >
@@ -404,9 +424,16 @@ export function RoadRushGame({
         </div>
         <button
           type="button"
-          onPointerDown={() => (turboRef.current = true)}
+          onPointerDown={(e) => {
+            if (!e.isPrimary) return;
+            e.preventDefault();
+            turboRef.current = true;
+          }}
           onPointerUp={() => (turboRef.current = false)}
           onPointerLeave={() => (turboRef.current = false)}
+          onPointerCancel={() => (turboRef.current = false)}
+          onBlur={() => (turboRef.current = false)}
+          onContextMenu={(e) => e.preventDefault()}
           className="px-5 h-13 rounded-xl bg-orange-500/20 border border-orange-400/60 active:bg-orange-500/40 text-orange-200 font-bold text-xs flex items-center gap-1.5 touch-none"
         >
           <Flame className="w-4 h-4" />

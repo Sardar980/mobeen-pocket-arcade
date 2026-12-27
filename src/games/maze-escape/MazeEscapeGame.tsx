@@ -146,8 +146,12 @@ export function MazeEscapeGame({ onGameEnd, highScore, touchSize }: GameComponen
     ctx.shadowBlur = 0;
   }, []);
 
+  const reportedLevelRef = useRef<boolean>(false);
+
   const reportRun = useCallback(
     (completedLevel: boolean) => {
+      if (reportedLevelRef.current) return;
+      reportedLevelRef.current = true;
       const s = stateRef.current;
       onGameEnd({
         gameId: 'maze-escape',
@@ -170,6 +174,7 @@ export function MazeEscapeGame({ onGameEnd, highScore, touchSize }: GameComponen
     (level = 1, carryScore = 0) => {
       stateRef.current = createMazeLevelState(level, carryScore);
       startTimeRef.current = Date.now();
+      reportedLevelRef.current = false;
       setPaused(false);
       setRunning(true);
       soundEngine.play('start');
@@ -305,6 +310,9 @@ export function MazeEscapeGame({ onGameEnd, highScore, touchSize }: GameComponen
           if (Math.hypot(dx, dy) < 18) return;
           if (Math.abs(dx) > Math.abs(dy)) handleMove(dx > 0 ? 'RIGHT' : 'LEFT');
           else handleMove(dy > 0 ? 'DOWN' : 'UP');
+        }}
+        onTouchCancel={() => {
+          swipeRef.current = null;
         }}
       >
         <canvas ref={canvasRef} width={440} height={440} className="w-full h-auto block aspect-square" />

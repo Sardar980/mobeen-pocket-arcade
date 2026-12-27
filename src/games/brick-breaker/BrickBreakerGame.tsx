@@ -316,13 +316,20 @@ export function BrickBreakerGame({ onGameEnd, highScore }: GameComponentProps) {
         extra={<span className="text-xs text-slate-400">Drag / Arrows • Space to Launch</span>}
       />
 
-      <div className="flex items-center justify-between w-full max-w-[440px] gap-2">
+      <div className="flex items-center justify-between w-full max-w-[440px] gap-2 select-none">
         <div className="flex gap-2">
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.left = true)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              keysRef.current.left = true;
+            }}
             onPointerUp={() => (keysRef.current.left = false)}
             onPointerLeave={() => (keysRef.current.left = false)}
+            onPointerCancel={() => (keysRef.current.left = false)}
+            onBlur={() => (keysRef.current.left = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-amber-400 flex items-center justify-center text-amber-300 touch-none"
             aria-label="Paddle Left"
           >
@@ -330,9 +337,16 @@ export function BrickBreakerGame({ onGameEnd, highScore }: GameComponentProps) {
           </button>
           <button
             type="button"
-            onPointerDown={() => (keysRef.current.right = true)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary) return;
+              e.preventDefault();
+              keysRef.current.right = true;
+            }}
             onPointerUp={() => (keysRef.current.right = false)}
             onPointerLeave={() => (keysRef.current.right = false)}
+            onPointerCancel={() => (keysRef.current.right = false)}
+            onBlur={() => (keysRef.current.right = false)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-16 h-13 rounded-xl bg-slate-900 border border-slate-700 active:border-amber-400 flex items-center justify-center text-amber-300 touch-none"
             aria-label="Paddle Right"
           >
@@ -342,7 +356,8 @@ export function BrickBreakerGame({ onGameEnd, highScore }: GameComponentProps) {
         <button
           type="button"
           onClick={() => launchStuckBalls(stateRef.current)}
-          className="px-5 h-13 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          onContextMenu={(e) => e.preventDefault()}
+          className="px-5 h-13 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer touch-none"
         >
           <Rocket className="w-4 h-4" />
           LAUNCH BALL

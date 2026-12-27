@@ -290,6 +290,9 @@ export function SnakeClassicGame({ onGameEnd, highScore, touchSize }: GameCompon
           className="relative rounded-xl overflow-hidden border-4 border-[#1b2e1b] shadow-inner touch-game-surface"
           onTouchStart={onTouchStart}
           onTouchEnd={onTouchEnd}
+          onTouchCancel={() => {
+            swipeStartRef.current = null;
+          }}
         >
           <canvas
             ref={canvasRef}
