@@ -88,13 +88,13 @@ function ArcadeShell() {
           <button
             type="button"
             onClick={() => handleNav('hub')}
-            className="text-left cursor-pointer min-w-0"
+            className="text-left cursor-pointer min-w-0 sm:shrink-0"
           >
             <MobeenLogo compact />
           </button>
 
           {/* Desktop Navigation */}
-          <nav className="hidden xl:flex items-center gap-1" aria-label="Primary Navigation">
+          <nav className="hidden xl:flex items-center gap-0.5" aria-label="Primary Navigation">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = !activeGame && activeTab === item.id;
@@ -103,7 +103,7 @@ function ArcadeShell() {
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className={`relative px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                  className={`relative px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
                     isActive
                       ? 'bg-cyan-400/15 text-cyan-200 border border-cyan-400/45'
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'

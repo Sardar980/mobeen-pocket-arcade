@@ -18,14 +18,18 @@ export function MobeenLogo({ compact = false }: { compact?: boolean }) {
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span
-            className={`font-display font-black tracking-wider bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent truncate ${
-              compact ? 'text-sm sm:text-base' : 'text-lg sm:text-2xl'
+            className={`font-display font-black tracking-wide bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent truncate ${
+              compact ? 'text-xs sm:text-sm xl:text-[15px]' : 'text-lg sm:text-2xl'
             }`}
           >
             {PLATFORM_TITLE}
           </span>
         </div>
-        <p className="text-[10px] sm:text-[11px] font-mono-arcade tracking-widest text-cyan-300/80 uppercase truncate">
+        <p
+          className={`font-mono-arcade text-cyan-300/80 uppercase truncate ${
+            compact ? 'text-[8px] sm:text-[9px] tracking-wider' : 'text-[10px] sm:text-[11px] tracking-widest'
+          }`}
+        >
           {CREATOR_BRANDING}
         </p>
       </div>
