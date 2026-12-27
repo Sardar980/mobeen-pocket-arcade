@@ -43,7 +43,8 @@ export function GameArenaView({
   const meta = GAME_MAP[gameId];
   const stats = state.stats[gameId];
   const levelProgress = state.levelProgress[gameId];
-  const currentLevel = levelProgress.currentLevel;
+  const [activeLevel, setActiveLevel] = useState<number>(levelProgress.currentLevel);
+  const currentLevel = viewMode === 'levels' ? levelProgress.currentLevel : activeLevel;
   const levelMeta = getLevelMeta(gameId, currentLevel);
   const hyperFx = state.equipped.effect === 'fx-hyper-sparks';
 
@@ -53,18 +54,20 @@ export function GameArenaView({
 
   const handleSelectLevel = (lvl: number) => {
     clearLastSummary();
+    setActiveLevel(lvl);
     selectGameLevel(gameId, lvl);
   };
 
   const handleStartFromMap = (lvl: number) => {
     clearLastSummary();
+    setActiveLevel(lvl);
     selectGameLevel(gameId, lvl);
     setViewMode('play');
   };
 
   const renderGame = () => {
     const commonProps = {
-      level: currentLevel,
+      level: activeLevel,
       highestUnlockedLevel: levelProgress.highestUnlockedLevel,
       onSelectLevel: handleSelectLevel,
       onOpenLevelMap: () => setViewMode('levels'),
@@ -82,21 +85,21 @@ export function GameArenaView({
 
     switch (gameId) {
       case 'snake-classic':
-        return <SnakeClassicGame key={`sc-${currentLevel}`} {...commonProps} />;
+        return <SnakeClassicGame key={`sc-${activeLevel}`} {...commonProps} />;
       case 'snake-neon':
-        return <SnakeNeonGame key={`sn-${currentLevel}`} {...commonProps} />;
+        return <SnakeNeonGame key={`sn-${activeLevel}`} {...commonProps} />;
       case 'space-defender':
-        return <SpaceDefenderGame key={`sd-${currentLevel}`} {...commonProps} />;
+        return <SpaceDefenderGame key={`sd-${activeLevel}`} {...commonProps} />;
       case 'brick-breaker':
-        return <BrickBreakerGame key={`bb-${currentLevel}`} {...commonProps} />;
+        return <BrickBreakerGame key={`bb-${activeLevel}`} {...commonProps} />;
       case 'pong-duel':
-        return <PongDuelGame key={`pd-${currentLevel}`} {...commonProps} />;
+        return <PongDuelGame key={`pd-${activeLevel}`} {...commonProps} />;
       case 'road-rush':
-        return <RoadRushGame key={`rr-${currentLevel}`} {...commonProps} />;
+        return <RoadRushGame key={`rr-${activeLevel}`} {...commonProps} />;
       case 'maze-escape':
-        return <MazeEscapeGame key={`me-${currentLevel}`} {...commonProps} />;
+        return <MazeEscapeGame key={`me-${activeLevel}`} {...commonProps} />;
       case 'memory-master':
-        return <MemoryMasterGame key={`mm-${currentLevel}`} {...commonProps} />;
+        return <MemoryMasterGame key={`mm-${activeLevel}`} {...commonProps} />;
     }
   };
 

@@ -1,7 +1,7 @@
 import type { GameId, MissionDefinition } from '../types/arcade';
 
 /**
- * 108 Verified Global & Game-Specific Missions across Beginner, Intermediate,
+ * 112 Verified Global & Game-Specific Missions across Beginner, Intermediate,
  * Advanced, Expert, Daily, Weekly, Game-Specific, Campaign, and Special Event tiers.
  * Every mission tracks real verified gameplay outcomes — never auto-completed.
  */

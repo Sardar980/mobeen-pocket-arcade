@@ -11,7 +11,7 @@ GitHub Repository: https://github.com/Sardar980/mobeen-pocket-arcade
 
 ## Overview
 
-**MOBEEN POCKET ARCADE** is a high-performance, browser-based retro & neon arcade platform featuring **800 playable progressive levels** (100 levels per game across 8 games), **108 verified global missions**, **34 unlockable cosmetics**, **18 achievements**, procedural Web Audio SFX/music, and offline-first PWA architecture.
+**MOBEEN POCKET ARCADE** is a high-performance, browser-based retro & neon arcade platform featuring **800 playable progressive levels** (100 levels per game across 8 games), **112 verified global missions**, **34 unlockable cosmetics**, **18 achievements**, procedural Web Audio SFX/music, and offline-first PWA architecture.
 
 ## Eight Playable Arcade Games (800 Total Levels)
 
@@ -27,7 +27,7 @@ GitHub Repository: https://github.com/Sardar980/mobeen-pocket-arcade
 ## Key Platform Systems
 
 - **100-Level Progression Map per Game**: Locked/unlocked states, star ratings (`1–3★`), Boss crowns every 10th level, objectives, difficulty badges, rewards, Best Score, Replay, and Next Level transitions.
-- **Global Mission Center (108 Verified Missions)**: Beginner, Intermediate, Advanced, Expert, Daily, Weekly, Skill, Event, and Multi-Game Campaign missions with game filter chips and duplicate-claim prevention.
+- **Global Mission Center (112 Verified Missions)**: Beginner, Intermediate, Advanced, Expert, Daily, Weekly, Skill, Event, and Multi-Game Campaign missions with game filter chips and duplicate-claim prevention.
 - **Progression & Achievements (18 Achievements)**: XP, level/rank curve, Arcade Coins, Perfect 3-Star run bonuses, every-10th-level Milestone Bonuses, profile badges, and seamless backward-compatible save migration.
 - **Arcade Cosmetics Store (34 Unlockables)**: Snake Skins, Spaceship Skins, Space Weapon FX, Paddle Designs, Road Vehicle Skins, Avatars, Background Themes, Pixel Themes, and Hyper Visual FX.
 - **Web Audio Synthesizer**: 100% original procedural 8-bit/16-bit SFX and selectable chiptune music loop with independent SFX/Music volume sliders and Master Mute.

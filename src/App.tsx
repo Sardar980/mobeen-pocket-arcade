@@ -216,6 +216,7 @@ function ArcadeShell() {
       >
         {activeGame ? (
           <GameArenaView
+            key={activeGame}
             gameId={activeGame}
             onBack={() => setActiveGame(null)}
             onOpenMissions={() => handleNav('missions')}
