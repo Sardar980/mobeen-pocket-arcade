@@ -1,32 +1,40 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Coins, Gift, Play, Sparkles, Target } from 'lucide-react';
 import { useArcade } from '../context/ArcadeContext';
-import { GAME_MAP, MISSIONS_CATALOG } from '../data/catalog';
+import { GAME_MAP, GAMES_CATALOG, MISSIONS_CATALOG } from '../data/catalog';
 import type { GameId, MissionTier } from '../types/arcade';
 
 const TIER_TABS: Array<{ id: 'all' | MissionTier; label: string }> = [
-  { id: 'all', label: 'All Missions' },
+  { id: 'all', label: `All (${MISSIONS_CATALOG.length})` },
   { id: 'daily', label: 'Daily' },
   { id: 'weekly', label: 'Weekly' },
   { id: 'campaign', label: 'Campaign' },
   { id: 'beginner', label: 'Beginner' },
   { id: 'intermediate', label: 'Intermediate' },
   { id: 'advanced', label: 'Advanced' },
-  { id: 'game', label: 'Game-Specific' },
-  { id: 'event', label: 'Special Events' },
+  { id: 'expert', label: 'Expert' },
+  { id: 'game', label: 'Skill' },
+  { id: 'event', label: 'Events' },
 ];
 
 export function MissionCenter({ onLaunchGame }: { onLaunchGame: (id: GameId) => void }) {
   const { state, claimMission } = useArcade();
   const [activeTier, setActiveTier] = useState<'all' | MissionTier>('all');
+  const [gameFilter, setGameFilter] = useState<'all' | GameId>('all');
 
-  const missions = useMemo(
-    () =>
-      activeTier === 'all'
-        ? MISSIONS_CATALOG
-        : MISSIONS_CATALOG.filter((m) => m.tier === activeTier),
-    [activeTier]
-  );
+  const missions = useMemo(() => {
+    return MISSIONS_CATALOG.filter((m) => {
+      if (activeTier !== 'all' && m.tier !== activeTier) return false;
+      if (gameFilter !== 'all' && m.gameId !== gameFilter) return false;
+      return true;
+    }).sort((a, b) => {
+      const sa = state.missions[a.id];
+      const sb = state.missions[b.id];
+      const aClaimable = sa?.completed && !sa?.claimed ? 1 : 0;
+      const bClaimable = sb?.completed && !sb?.claimed ? 1 : 0;
+      return bClaimable - aClaimable;
+    });
+  }, [activeTier, gameFilter, state.missions]);
 
   const completedTotal = MISSIONS_CATALOG.filter((m) => state.missions[m.id]?.completed).length;
   const claimableTotal = MISSIONS_CATALOG.filter(
@@ -71,6 +79,35 @@ export function MissionCenter({ onLaunchGame }: { onLaunchGame: (id: GameId) => 
             }`}
           >
             {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Game Filter Strip */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setGameFilter('all')}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
+            gameFilter === 'all'
+              ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
+              : 'bg-slate-900/60 text-slate-400 border-slate-800'
+          }`}
+        >
+          All Games
+        </button>
+        {GAMES_CATALOG.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => setGameFilter(g.id)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
+              gameFilter === g.id
+                ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
+                : 'bg-slate-900/60 text-slate-400 border-slate-800'
+            }`}
+          >
+            {g.title}
           </button>
         ))}
       </div>

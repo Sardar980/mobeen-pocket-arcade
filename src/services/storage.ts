@@ -8,11 +8,12 @@ import {
   MISSIONS_CATALOG,
   STORE_CATALOG,
 } from '../data/catalog';
-
-const STORE_CATALOG_IDS = STORE_CATALOG.map((item) => item.id);
+import { getLevelMeta, TOTAL_LEVELS_PER_GAME } from '../data/levels';
 import type {
   ArcadeStateSnapshot,
+  CompletedLevelRecord,
   GameId,
+  GameLevelProgress,
   GameSessionResult,
   GameStats,
   LeaderboardEntry,
@@ -21,8 +22,10 @@ import type {
   SessionRewardSummary,
 } from '../types/arcade';
 
-export const STORAGE_KEY = 'mobeen_pocket_arcade_v1';
-const SCHEMA_VERSION = 1;
+const STORE_CATALOG_IDS = STORE_CATALOG.map((item) => item.id);
+
+export const STORAGE_KEY = 'mobeen_pocket_arcade_v1'; // Preserved key for 100% backward compatibility
+const SCHEMA_VERSION = 2;
 
 export function getTodayKey(now = new Date()): string {
   return now.toISOString().slice(0, 10);
@@ -44,6 +47,18 @@ function createEmptyStats(): Record<GameId, GameStats> {
       plays: 0,
       highScore: 0,
       totalScore: 0,
+    };
+  }
+  return result;
+}
+
+function createEmptyLevelProgress(): Record<GameId, GameLevelProgress> {
+  const result = {} as Record<GameId, GameLevelProgress>;
+  for (const game of GAMES_CATALOG) {
+    result[game.id] = {
+      highestUnlockedLevel: 1,
+      currentLevel: 1,
+      completedLevels: {},
     };
   }
   return result;
@@ -76,7 +91,7 @@ export function createInitialState(): ArcadeStateSnapshot {
       mode: 'guest',
       createdAt: now,
       xp: 0,
-      coins: 120, // Clean starter coin allowance for legitimate onboarding
+      coins: 120,
       totalCoinsEarned: 120,
       badges: ['Guest Founder'],
     },
@@ -85,12 +100,16 @@ export function createInitialState(): ArcadeStateSnapshot {
       'snake-skin': 'snake-skin-cyber-cyan',
       'ship-skin': 'ship-skin-vanguard',
       'vehicle-skin': 'vehicle-skin-crimson-gt',
+      'paddle-skin': 'paddle-skin-neon-edge',
+      'weapon-fx': 'weapon-fx-cyan-plasma',
       'pixel-theme': 'pixel-theme-obsidian',
       avatar: 'avatar-cyber-visor',
       background: 'bg-obsidian',
       effect: 'fx-standard',
     },
     stats: createEmptyStats(),
+    levelProgress: createEmptyLevelProgress(),
+    claimedMilestones: [],
     recentGames: [],
     missions: createEmptyMissions(),
     achievements: {},
@@ -111,13 +130,22 @@ export function createInitialState(): ArcadeStateSnapshot {
     weeklyDateKey: getWeekKey(),
     dailyGamesPlayed: 0,
     dailyScoreAccumulated: 0,
+    dailyLevelsCompleted: 0,
     weeklyGamesPlayed: 0,
     weeklyScoreAccumulated: 0,
+    weeklyLevelsCompleted: 0,
     totalGamesPlayed: 0,
+    totalLevelsCompleted: 0,
+    perfectLevelsTotal: 0,
+    bossLevelsTotal: 0,
     mazeClearsTotal: 0,
     memoryClearsTotal: 0,
     pongWinsTotal: 0,
     spaceBossesDefeatedTotal: 0,
+    bricksBrokenTotal: 0,
+    roadNearMissesTotal: 0,
+    roadCoinsTotal: 0,
+    foodEatenTotal: 0,
   };
 }
 
@@ -138,6 +166,7 @@ export function normalizeDateRollovers(state: ArcadeStateSnapshot): ArcadeStateS
       dailyDateKey: today,
       dailyGamesPlayed: 0,
       dailyScoreAccumulated: 0,
+      dailyLevelsCompleted: 0,
       missions,
     };
   }
@@ -154,6 +183,7 @@ export function normalizeDateRollovers(state: ArcadeStateSnapshot): ArcadeStateS
       weeklyDateKey: week,
       weeklyGamesPlayed: 0,
       weeklyScoreAccumulated: 0,
+      weeklyLevelsCompleted: 0,
       missions,
     };
   }
@@ -161,11 +191,33 @@ export function normalizeDateRollovers(state: ArcadeStateSnapshot): ArcadeStateS
   return next;
 }
 
+function countCompletedLevelsAcrossGames(lp: Record<GameId, GameLevelProgress>): {
+  total: number;
+  perfect: number;
+  boss: number;
+} {
+  let total = 0;
+  let perfect = 0;
+  let boss = 0;
+  for (const game of GAMES_CATALOG) {
+    const entries = Object.entries(lp[game.id]?.completedLevels ?? {});
+    total += entries.length;
+    for (const [lvlStr, rec] of entries) {
+      const lvl = Number(lvlStr);
+      if (rec.perfect) perfect += 1;
+      if (lvl % 10 === 0) boss += 1;
+    }
+  }
+  return { total, perfect, boss };
+}
+
+/**
+ * Safely hydrates and migrates both v1 and v2 save files without resetting any
+ * existing player XP, coins, high scores, inventory, achievements, or missions.
+ */
 export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>): ArcadeStateSnapshot {
   const base = createInitialState();
-  const validStoreIds = new Set(DEFAULT_OWNED_IDS);
-  // Dynamically allow any known store item ID
-  for (const id of STORE_CATALOG_IDS) validStoreIds.add(id);
+  const validStoreIds = new Set([...DEFAULT_OWNED_IDS, ...STORE_CATALOG_IDS]);
 
   const mergedStats = createEmptyStats();
   for (const game of GAMES_CATALOG) {
@@ -196,6 +248,64 @@ export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>)
       };
     }
   }
+
+  const mergedLevelProgress = createEmptyLevelProgress();
+  for (const game of GAMES_CATALOG) {
+    const rawLp = parsed.levelProgress?.[game.id];
+    if (rawLp && typeof rawLp === 'object') {
+      const completedLevels: Record<number, CompletedLevelRecord> = {};
+      let maxCompleted = 0;
+      if (rawLp.completedLevels && typeof rawLp.completedLevels === 'object') {
+        for (const [lvlKey, rec] of Object.entries(rawLp.completedLevels)) {
+          const lvlNum = Number(lvlKey);
+          if (
+            Number.isInteger(lvlNum) &&
+            lvlNum >= 1 &&
+            lvlNum <= TOTAL_LEVELS_PER_GAME &&
+            rec &&
+            typeof rec === 'object'
+          ) {
+            const safeBest =
+              typeof rec.bestScore === 'number' &&
+              Number.isFinite(rec.bestScore) &&
+              rec.bestScore >= 0 &&
+              rec.bestScore <= game.maxValidScore
+                ? Math.floor(rec.bestScore)
+                : 0;
+            const stars = rec.stars === 3 ? 3 : rec.stars === 2 ? 2 : 1;
+            completedLevels[lvlNum] = {
+              bestScore: safeBest,
+              stars,
+              perfect: Boolean(rec.perfect),
+              completedAt: typeof rec.completedAt === 'number' ? rec.completedAt : Date.now(),
+            };
+            if (lvlNum > maxCompleted) maxCompleted = lvlNum;
+          }
+        }
+      }
+      const rawHighest =
+        typeof rawLp.highestUnlockedLevel === 'number' && Number.isFinite(rawLp.highestUnlockedLevel)
+          ? Math.floor(rawLp.highestUnlockedLevel)
+          : 1;
+      const highestUnlockedLevel = Math.min(
+        TOTAL_LEVELS_PER_GAME,
+        Math.max(1, Math.min(maxCompleted + 1, rawHighest), maxCompleted + 1 > TOTAL_LEVELS_PER_GAME ? TOTAL_LEVELS_PER_GAME : maxCompleted + 1)
+      );
+      const rawCurrent =
+        typeof rawLp.currentLevel === 'number' && Number.isFinite(rawLp.currentLevel)
+          ? Math.floor(rawLp.currentLevel)
+          : highestUnlockedLevel;
+      const currentLevel = Math.max(1, Math.min(highestUnlockedLevel, rawCurrent));
+
+      mergedLevelProgress[game.id] = {
+        highestUnlockedLevel,
+        currentLevel,
+        completedLevels,
+      };
+    }
+  }
+
+  const levelCounts = countCompletedLevelsAcrossGames(mergedLevelProgress);
 
   const mergedLeaderboard = createEmptyLeaderboard();
   for (const game of GAMES_CATALOG) {
@@ -260,6 +370,9 @@ export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>)
       ? Math.min(10_000_000, Math.floor(parsed.profile.coins))
       : base.profile.coins;
 
+  const safeNonNeg = (val: unknown, fallback = 0): number =>
+    typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.floor(val) : fallback;
+
   const hydrated: ArcadeStateSnapshot = {
     ...base,
     ...parsed,
@@ -274,15 +387,10 @@ export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>)
       mode: parsed.profile?.mode === 'local-account' ? 'local-account' : 'guest',
       xp: safeXp,
       coins: safeCoins,
-      totalCoinsEarned: Math.max(
-        safeCoins,
-        typeof parsed.profile?.totalCoinsEarned === 'number' && Number.isFinite(parsed.profile.totalCoinsEarned)
-          ? Math.floor(parsed.profile.totalCoinsEarned)
-          : safeCoins
-      ),
+      totalCoinsEarned: Math.max(safeCoins, safeNonNeg(parsed.profile?.totalCoinsEarned, safeCoins)),
       title: getLevelInfo(safeXp).rankTitle,
       badges: Array.isArray(parsed.profile?.badges)
-        ? Array.from(new Set(parsed.profile.badges.filter((b): b is string => typeof b === 'string').slice(0, 30)))
+        ? Array.from(new Set(parsed.profile.badges.filter((b): b is string => typeof b === 'string').slice(0, 40)))
         : base.profile.badges,
     },
     inventory: Array.from(inventorySet),
@@ -290,12 +398,18 @@ export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>)
       'snake-skin': pickOwned('snake-skin', base.equipped['snake-skin']),
       'ship-skin': pickOwned('ship-skin', base.equipped['ship-skin']),
       'vehicle-skin': pickOwned('vehicle-skin', base.equipped['vehicle-skin']),
+      'paddle-skin': pickOwned('paddle-skin', base.equipped['paddle-skin']),
+      'weapon-fx': pickOwned('weapon-fx', base.equipped['weapon-fx']),
       'pixel-theme': pickOwned('pixel-theme', base.equipped['pixel-theme']),
       avatar: pickOwned('avatar', base.equipped.avatar),
       background: pickOwned('background', base.equipped.background),
       effect: pickOwned('effect', base.equipped.effect),
     },
     stats: mergedStats,
+    levelProgress: mergedLevelProgress,
+    claimedMilestones: Array.isArray(parsed.claimedMilestones)
+      ? Array.from(new Set(parsed.claimedMilestones.filter((m): m is string => typeof m === 'string')))
+      : [],
     leaderboard: mergedLeaderboard,
     missions: mergedMissions,
     achievements:
@@ -313,10 +427,24 @@ export function sanitizeAndHydrateSnapshot(parsed: Partial<ArcadeStateSnapshot>)
     recentGames: Array.isArray(parsed.recentGames)
       ? parsed.recentGames.filter((id): id is GameId => id in GAME_MAP).slice(0, 8)
       : [],
-    totalGamesPlayed:
-      typeof parsed.totalGamesPlayed === 'number' && Number.isFinite(parsed.totalGamesPlayed) && parsed.totalGamesPlayed >= 0
-        ? Math.floor(parsed.totalGamesPlayed)
-        : 0,
+    dailyGamesPlayed: safeNonNeg(parsed.dailyGamesPlayed),
+    dailyScoreAccumulated: safeNonNeg(parsed.dailyScoreAccumulated),
+    dailyLevelsCompleted: safeNonNeg(parsed.dailyLevelsCompleted),
+    weeklyGamesPlayed: safeNonNeg(parsed.weeklyGamesPlayed),
+    weeklyScoreAccumulated: safeNonNeg(parsed.weeklyScoreAccumulated),
+    weeklyLevelsCompleted: safeNonNeg(parsed.weeklyLevelsCompleted),
+    totalGamesPlayed: safeNonNeg(parsed.totalGamesPlayed),
+    totalLevelsCompleted: Math.max(levelCounts.total, safeNonNeg(parsed.totalLevelsCompleted)),
+    perfectLevelsTotal: Math.max(levelCounts.perfect, safeNonNeg(parsed.perfectLevelsTotal)),
+    bossLevelsTotal: Math.max(levelCounts.boss, safeNonNeg(parsed.bossLevelsTotal)),
+    mazeClearsTotal: safeNonNeg(parsed.mazeClearsTotal),
+    memoryClearsTotal: safeNonNeg(parsed.memoryClearsTotal),
+    pongWinsTotal: safeNonNeg(parsed.pongWinsTotal),
+    spaceBossesDefeatedTotal: safeNonNeg(parsed.spaceBossesDefeatedTotal),
+    bricksBrokenTotal: safeNonNeg(parsed.bricksBrokenTotal),
+    roadNearMissesTotal: safeNonNeg(parsed.roadNearMissesTotal),
+    roadCoinsTotal: safeNonNeg(parsed.roadCoinsTotal),
+    foodEatenTotal: safeNonNeg(parsed.foodEatenTotal),
   };
 
   return normalizeDateRollovers(hydrated);
@@ -328,8 +456,8 @@ export function validateAndParseBackup(
   if (!jsonText || typeof jsonText !== 'string') {
     return { ok: false, error: 'Backup content is empty.' };
   }
-  if (jsonText.length > 262_144) {
-    return { ok: false, error: 'Backup file exceeds 256 KB safety limit.' };
+  if (jsonText.length > 524_288) {
+    return { ok: false, error: 'Backup file exceeds 512 KB safety limit.' };
   }
 
   let parsed: unknown;
@@ -371,7 +499,6 @@ export function validateAndParseBackup(
     return { ok: false, error: 'Profile coins value is corrupted or negative.' };
   }
 
-  // Reject blatantly tampered game high scores above maxValidScore
   for (const game of GAMES_CATALOG) {
     const gStat = stats[game.id] as Record<string, unknown> | undefined;
     if (gStat && typeof gStat === 'object') {
@@ -412,9 +539,6 @@ export function saveArcadeState(state: ArcadeStateSnapshot): void {
   }
 }
 
-/**
- * Validates gameplay result to prevent invalid / tampered score submissions.
- */
 export function validateSessionResult(result: GameSessionResult): { valid: boolean; reason?: string } {
   const meta = GAME_MAP[result.gameId];
   if (!meta) return { valid: false, reason: 'Unknown game ID' };
@@ -426,6 +550,14 @@ export function validateSessionResult(result: GameSessionResult): { valid: boole
   }
   if (!Number.isFinite(result.durationSeconds) || result.durationSeconds < 0) {
     return { valid: false, reason: 'Invalid session duration' };
+  }
+  if (
+    result.metrics.levelNumber !== undefined &&
+    (!Number.isInteger(result.metrics.levelNumber) ||
+      result.metrics.levelNumber < 1 ||
+      result.metrics.levelNumber > TOTAL_LEVELS_PER_GAME)
+  ) {
+    return { valid: false, reason: 'Invalid level number' };
   }
   return { valid: true };
 }
@@ -443,45 +575,47 @@ function evaluateMissionProgress(
 
   switch (mission.evaluatorKey) {
     case 'snake-score':
-      if (result.gameId === 'snake-classic') {
-        nextProgress = Math.max(nextProgress, Math.floor(result.score));
-      }
+      if (result.gameId === 'snake-classic') nextProgress = Math.max(nextProgress, Math.floor(result.score));
       break;
     case 'snake-neon-score':
-      if (result.gameId === 'snake-neon') {
-        nextProgress = Math.max(nextProgress, Math.floor(result.score));
-      }
+      if (result.gameId === 'snake-neon') nextProgress = Math.max(nextProgress, Math.floor(result.score));
       break;
     case 'space-waves':
-      if (result.gameId === 'space-defender') {
-        nextProgress = Math.max(nextProgress, m.wavesSurvived ?? 0);
-      }
+      if (result.gameId === 'space-defender') nextProgress = Math.max(nextProgress, m.wavesSurvived ?? 0);
       break;
     case 'space-boss':
-      if (result.gameId === 'space-defender') {
-        nextProgress = Math.max(nextProgress, m.bossesDefeated ?? 0);
+      if (mission.mode === 'cumulative') {
+        nextProgress = stateAfterStats.spaceBossesDefeatedTotal;
+      } else if (result.gameId === 'space-defender') {
+        nextProgress = Math.max(nextProgress, m.bossesDefeated ?? (m.bossDefeated ? 1 : 0));
       }
       break;
     case 'brick-stages':
-      if (result.gameId === 'brick-breaker') {
-        nextProgress = Math.max(nextProgress, m.stagesCleared ?? 0);
-      }
+      if (result.gameId === 'brick-breaker') nextProgress = Math.max(nextProgress, m.stagesCleared ?? 0);
       break;
     case 'brick-score':
-      if (result.gameId === 'brick-breaker') {
-        nextProgress = Math.max(nextProgress, Math.floor(result.score));
-      }
+      if (result.gameId === 'brick-breaker') nextProgress = Math.max(nextProgress, Math.floor(result.score));
+      break;
+    case 'brick-broken-total':
+      nextProgress = stateAfterStats.bricksBrokenTotal;
       break;
     case 'pong-wins':
       nextProgress = stateAfterStats.pongWinsTotal;
       break;
+    case 'pong-rally':
+      if (result.gameId === 'pong-duel') nextProgress = Math.max(nextProgress, m.rallyStreak ?? 0);
+      break;
     case 'road-distance':
-      if (result.gameId === 'road-rush') {
-        nextProgress = Math.max(nextProgress, Math.floor(m.distanceMeters ?? 0));
-      }
+      if (result.gameId === 'road-rush') nextProgress = Math.max(nextProgress, Math.floor(m.distanceMeters ?? 0));
+      break;
+    case 'road-nearmiss-total':
+      nextProgress = stateAfterStats.roadNearMissesTotal;
+      break;
+    case 'road-coins-total':
+      nextProgress = stateAfterStats.roadCoinsTotal;
       break;
     case 'maze-no-life-loss':
-      if (result.gameId === 'maze-escape' && m.completedLevel && (m.livesLost ?? 0) === 0) {
+      if (result.gameId === 'maze-escape' && (m.completedLevel || m.levelCompleted) && (m.livesLost ?? 0) === 0) {
         nextProgress = 1;
       }
       break;
@@ -501,6 +635,11 @@ function evaluateMissionProgress(
         nextProgress = 1;
       }
       break;
+    case 'memory-perfect':
+      if (result.gameId === 'memory-master' && result.completed && m.perfectRun) {
+        nextProgress = 1;
+      }
+      break;
     case 'total-games':
       nextProgress = stateAfterStats.totalGamesPlayed;
       break;
@@ -513,14 +652,37 @@ function evaluateMissionProgress(
     case 'daily-score':
       nextProgress = stateAfterStats.dailyScoreAccumulated;
       break;
+    case 'daily-levels':
+      nextProgress = stateAfterStats.dailyLevelsCompleted;
+      break;
     case 'weekly-games':
       nextProgress = stateAfterStats.weeklyGamesPlayed;
       break;
     case 'weekly-score':
       nextProgress = stateAfterStats.weeklyScoreAccumulated;
       break;
+    case 'weekly-levels':
+      nextProgress = stateAfterStats.weeklyLevelsCompleted;
+      break;
     case 'event-high-score':
       nextProgress = Math.max(nextProgress, Math.floor(result.score));
+      break;
+    case 'game-levels-completed':
+      if (mission.gameId) {
+        nextProgress = Object.keys(stateAfterStats.levelProgress[mission.gameId]?.completedLevels ?? {}).length;
+      }
+      break;
+    case 'total-levels-completed':
+      nextProgress = stateAfterStats.totalLevelsCompleted;
+      break;
+    case 'perfect-levels-total':
+      nextProgress = stateAfterStats.perfectLevelsTotal;
+      break;
+    case 'boss-levels-total':
+      nextProgress = stateAfterStats.bossLevelsTotal;
+      break;
+    case 'food-eaten-total':
+      nextProgress = stateAfterStats.foodEatenTotal;
       break;
   }
 
@@ -535,8 +697,9 @@ function evaluateMissionProgress(
 }
 
 /**
- * Pure state transition that verifies a completed game session, updates stats,
- * local leaderboard, XP, coins, missions, and achievements.
+ * Pure verified state transition for every completed/ended game session:
+ * validates bounds, unlocks next level on victory, awards level + perfect + milestone
+ * (every 10th level) bonuses without duplication, updates stats/leaderboard/missions/achievements.
  */
 export function recordVerifiedSession(
   currentState: ArcadeStateSnapshot,
@@ -558,16 +721,88 @@ export function recordVerifiedSession(
   const previousHighScore = prevGameStats.highScore;
   const isNewHighScore = result.score > previousHighScore;
 
-  // Legitimate XP & coin payout scaled to verified score + play effort
-  const baseXp = Math.max(15, Math.min(400, Math.round(15 + result.score * 0.14 + (result.completed ? 30 : 0))));
-  const baseCoins = Math.max(8, Math.min(220, Math.round(8 + result.score * 0.06 + (result.metrics.coinsCollected ?? 0))));
+  // Handle 100-Level Progression & Milestone Verification
+  const prevLp = state.levelProgress[result.gameId];
+  const levelNum = result.metrics.levelNumber;
+  const didCompleteLevel = Boolean(
+    levelNum &&
+      (result.metrics.levelCompleted || result.metrics.completedLevel || result.completed) &&
+      levelNum <= prevLp.highestUnlockedLevel
+  );
+
+  let nextLp: GameLevelProgress = prevLp;
+  let unlockedNextLevel: number | null = null;
+  let levelXp = 0;
+  let levelCoins = 0;
+  let perfectBonusCoins = 0;
+  let milestoneBonusCoins = 0;
+  let milestoneBonusXp = 0;
+  const nextClaimedMilestones = new Set(state.claimedMilestones);
+  const nextBadges = new Set(state.profile.badges);
+
+  if (didCompleteLevel && levelNum) {
+    const lvlMeta = getLevelMeta(result.gameId, levelNum);
+    const prevRec = prevLp.completedLevels[levelNum];
+    const isFirstClearOfLevel = !prevRec;
+    const isPerfect = Boolean(result.metrics.perfectRun);
+    const starsEarned: 1 | 2 | 3 = result.metrics.starsEarned ?? (isPerfect ? 3 : 2);
+
+    // First clear grants full level reward; replays still grant fair reduced reward
+    levelXp = isFirstClearOfLevel ? lvlMeta.xpReward : Math.round(lvlMeta.xpReward * 0.35);
+    levelCoins = isFirstClearOfLevel ? lvlMeta.coinReward : Math.round(lvlMeta.coinReward * 0.35);
+
+    if (isPerfect && (!prevRec || !prevRec.perfect)) {
+      perfectBonusCoins = Math.max(15, Math.round(lvlMeta.coinReward * 0.45));
+    }
+
+    // Special reward for every 10th level (claimed once per game+milestone)
+    const milestoneKey = `${result.gameId}:milestone:${levelNum}`;
+    if (lvlMeta.isBossOrSpecial && !nextClaimedMilestones.has(milestoneKey)) {
+      nextClaimedMilestones.add(milestoneKey);
+      milestoneBonusCoins = lvlMeta.milestoneBonusCoins;
+      milestoneBonusXp = lvlMeta.milestoneBonusXp;
+      if (levelNum === 10 || levelNum === 50 || levelNum === 100) {
+        nextBadges.add(`${GAME_MAP[result.gameId].title.split(' ')[0]} L${levelNum}`);
+      }
+    }
+
+    const nextUnlocked = Math.min(
+      TOTAL_LEVELS_PER_GAME,
+      Math.max(prevLp.highestUnlockedLevel, levelNum + 1)
+    );
+    if (nextUnlocked > prevLp.highestUnlockedLevel) {
+      unlockedNextLevel = nextUnlocked;
+    }
+
+    nextLp = {
+      highestUnlockedLevel: nextUnlocked,
+      currentLevel: Math.min(TOTAL_LEVELS_PER_GAME, Math.max(prevLp.currentLevel, nextUnlocked)),
+      completedLevels: {
+        ...prevLp.completedLevels,
+        [levelNum]: {
+          bestScore: Math.max(prevRec?.bestScore ?? 0, result.score),
+          stars: Math.max(prevRec?.stars ?? 1, starsEarned) as 1 | 2 | 3,
+          perfect: Boolean(prevRec?.perfect || isPerfect),
+          completedAt: result.timestamp,
+        },
+      },
+    };
+  }
+
+  // Base effort reward (even on retries/endless runs)
+  const effortXp = didCompleteLevel
+    ? levelXp + milestoneBonusXp
+    : Math.max(12, Math.min(260, Math.round(12 + result.score * 0.12)));
+  const effortCoins = didCompleteLevel
+    ? levelCoins + perfectBonusCoins + milestoneBonusCoins + Math.min(50, result.metrics.coinsCollected ?? 0)
+    : Math.max(6, Math.min(140, Math.round(6 + result.score * 0.045 + (result.metrics.coinsCollected ?? 0))));
 
   const updatedGameStats: GameStats = {
     ...prevGameStats,
     plays: prevGameStats.plays + 1,
     highScore: Math.max(prevGameStats.highScore, result.score),
     totalScore: prevGameStats.totalScore + result.score,
-    bestStage: Math.max(prevGameStats.bestStage ?? 0, result.metrics.stagesCleared ?? 0) || prevGameStats.bestStage,
+    bestStage: Math.max(prevGameStats.bestStage ?? 0, result.metrics.stagesCleared ?? levelNum ?? 0) || prevGameStats.bestStage,
     bestWave: Math.max(prevGameStats.bestWave ?? 0, result.metrics.wavesSurvived ?? 0) || prevGameStats.bestWave,
     bestDistance:
       Math.max(prevGameStats.bestDistance ?? 0, Math.floor(result.metrics.distanceMeters ?? 0)) ||
@@ -587,13 +822,11 @@ export function recordVerifiedSession(
     ...state.recentGames.filter((id) => id !== result.gameId),
   ].slice(0, 6);
 
-  // Build detail string for Local Leaderboard
-  let detail = `${result.durationSeconds}s`;
-  if (result.metrics.wavesSurvived) detail = `Wave ${result.metrics.wavesSurvived}`;
-  else if (result.metrics.stagesCleared) detail = `Stage ${result.metrics.stagesCleared}`;
-  else if (result.metrics.distanceMeters) detail = `${Math.floor(result.metrics.distanceMeters)}m`;
-  else if (result.metrics.moves) detail = `${result.metrics.moves} moves • ${result.metrics.timeSeconds ?? result.durationSeconds}s`;
-  else if (result.metrics.mode) detail = result.metrics.mode;
+  let detail = levelNum ? `Lvl ${levelNum}` : `${result.durationSeconds}s`;
+  if (result.metrics.distanceMeters) detail = `${levelNum ? `Lvl ${levelNum} • ` : ''}${Math.floor(result.metrics.distanceMeters)}m`;
+  else if (result.metrics.moves) detail = `${levelNum ? `Lvl ${levelNum} • ` : ''}${result.metrics.moves} moves`;
+  else if (result.metrics.wavesSurvived) detail = `${levelNum ? `M${levelNum} • ` : ''}Wave ${result.metrics.wavesSurvived}`;
+  else if (result.metrics.mode) detail = `${levelNum ? `Lvl ${levelNum} • ` : ''}${result.metrics.mode}`;
 
   const currentBoard = state.leaderboard[result.gameId] ?? [];
   const nextBoard: LeaderboardEntry[] =
@@ -616,6 +849,11 @@ export function recordVerifiedSession(
       : currentBoard;
 
   const prevLevel = getLevelInfo(state.profile.xp).level;
+  const nextAllLevelProgress: Record<GameId, GameLevelProgress> = {
+    ...state.levelProgress,
+    [result.gameId]: nextLp,
+  };
+  const levelCounts = countCompletedLevelsAcrossGames(nextAllLevelProgress);
 
   let intermediateState: ArcadeStateSnapshot = {
     ...state,
@@ -623,6 +861,8 @@ export function recordVerifiedSession(
       ...state.stats,
       [result.gameId]: updatedGameStats,
     },
+    levelProgress: nextAllLevelProgress,
+    claimedMilestones: Array.from(nextClaimedMilestones),
     recentGames,
     leaderboard: {
       ...state.leaderboard,
@@ -631,16 +871,26 @@ export function recordVerifiedSession(
     totalGamesPlayed: state.totalGamesPlayed + 1,
     dailyGamesPlayed: state.dailyGamesPlayed + 1,
     dailyScoreAccumulated: state.dailyScoreAccumulated + result.score,
+    dailyLevelsCompleted: state.dailyLevelsCompleted + (didCompleteLevel ? 1 : 0),
     weeklyGamesPlayed: state.weeklyGamesPlayed + 1,
     weeklyScoreAccumulated: state.weeklyScoreAccumulated + result.score,
-    mazeClearsTotal: state.mazeClearsTotal + (result.gameId === 'maze-escape' && result.metrics.completedLevel ? 1 : 0),
-    memoryClearsTotal: state.memoryClearsTotal + (result.gameId === 'memory-master' && result.completed ? 1 : 0),
+    weeklyLevelsCompleted: state.weeklyLevelsCompleted + (didCompleteLevel ? 1 : 0),
+    totalLevelsCompleted: levelCounts.total,
+    perfectLevelsTotal: levelCounts.perfect,
+    bossLevelsTotal: levelCounts.boss,
+    mazeClearsTotal: state.mazeClearsTotal + (result.gameId === 'maze-escape' && didCompleteLevel ? 1 : 0),
+    memoryClearsTotal: state.memoryClearsTotal + (result.gameId === 'memory-master' && didCompleteLevel ? 1 : 0),
     pongWinsTotal: state.pongWinsTotal + (result.gameId === 'pong-duel' && result.metrics.wonMatch ? 1 : 0),
     spaceBossesDefeatedTotal:
-      state.spaceBossesDefeatedTotal + (result.gameId === 'space-defender' ? result.metrics.bossesDefeated ?? 0 : 0),
+      state.spaceBossesDefeatedTotal +
+      (result.gameId === 'space-defender' ? result.metrics.bossesDefeated ?? (result.metrics.bossDefeated ? 1 : 0) : 0),
+    bricksBrokenTotal: state.bricksBrokenTotal + (result.metrics.bricksBroken ?? 0),
+    roadNearMissesTotal: state.roadNearMissesTotal + (result.metrics.nearMisses ?? 0),
+    roadCoinsTotal: state.roadCoinsTotal + (result.gameId === 'road-rush' ? result.metrics.coinsCollected ?? 0 : 0),
+    foodEatenTotal: state.foodEatenTotal + (result.metrics.foodEaten ?? 0),
   };
 
-  // Evaluate Missions
+  // Evaluate all 108 Missions
   const nextMissions: Record<string, MissionState> = { ...intermediateState.missions };
   const newlyCompletedMissions: MissionDefinition[] = [];
   for (const mission of MISSIONS_CATALOG) {
@@ -657,7 +907,6 @@ export function recordVerifiedSession(
   let achievementXp = 0;
   let achievementCoins = 0;
   const nextAchievements = { ...intermediateState.achievements };
-  const nextBadges = new Set(intermediateState.profile.badges);
   const newlyUnlockedAchievements = [];
 
   for (const ach of ACHIEVEMENTS_CATALOG) {
@@ -672,8 +921,8 @@ export function recordVerifiedSession(
     }
   }
 
-  const totalXpEarned = baseXp + achievementXp;
-  const totalCoinsEarned = baseCoins + achievementCoins;
+  const totalXpEarned = effortXp + achievementXp;
+  const totalCoinsEarned = effortCoins + achievementCoins;
   const nextXp = intermediateState.profile.xp + totalXpEarned;
   const levelInfo = getLevelInfo(nextXp);
 
@@ -696,6 +945,10 @@ export function recordVerifiedSession(
       result,
       xpEarned: totalXpEarned,
       coinsEarned: totalCoinsEarned,
+      perfectBonusCoins,
+      milestoneBonusCoins,
+      milestoneBonusXp,
+      unlockedNextLevel,
       isNewHighScore,
       previousHighScore,
       newlyCompletedMissions,
@@ -706,9 +959,26 @@ export function recordVerifiedSession(
   };
 }
 
-/**
- * Claims a completed mission reward exactly once (prevents duplicate claims).
- */
+export function selectGameLevelState(
+  state: ArcadeStateSnapshot,
+  gameId: GameId,
+  level: number
+): ArcadeStateSnapshot {
+  const lp = state.levelProgress[gameId];
+  if (!lp) return state;
+  const clamped = Math.max(1, Math.min(lp.highestUnlockedLevel, Math.floor(level)));
+  return {
+    ...state,
+    levelProgress: {
+      ...state.levelProgress,
+      [gameId]: {
+        ...lp,
+        currentLevel: clamped,
+      },
+    },
+  };
+}
+
 export function claimMissionRewardState(
   state: ArcadeStateSnapshot,
   missionId: string
@@ -744,9 +1014,6 @@ export function claimMissionRewardState(
   return { nextState, claimed: true, xp: def.xpReward, coins: def.coinReward };
 }
 
-/**
- * Purchases a store item with actual coin deduction, ownership check, and auto-achievement evaluation.
- */
 export function purchaseStoreItemState(
   state: ArcadeStateSnapshot,
   itemId: string
@@ -773,7 +1040,6 @@ export function purchaseStoreItemState(
     },
   };
 
-  // Re-check Collector achievement
   const collectorAch = ACHIEVEMENTS_CATALOG.find((a) => a.id === 'ach-collector');
   if (collectorAch && !nextState.achievements[collectorAch.id]) {
     const check = collectorAch.check(nextState);

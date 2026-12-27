@@ -284,13 +284,15 @@ export function ProfilePage() {
             <div className="space-y-2">
               {GAMES_CATALOG.map((g) => {
                 const st = state.stats[g.id];
+                const cleared = Object.keys(state.levelProgress[g.id]?.completedLevels ?? {}).length;
                 return (
                   <div
                     key={g.id}
                     className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-900/75 border border-slate-800/80"
                   >
                     <span className="font-semibold text-white">{g.title}</span>
-                    <div className="flex items-center gap-4 font-mono-arcade">
+                    <div className="flex items-center gap-3 font-mono-arcade">
+                      <span className="text-emerald-300">{cleared}/100 lvls</span>
                       <span className="text-slate-400">{st.plays} plays</span>
                       <span className="text-amber-300 font-bold">BEST {st.highScore}</span>
                     </div>

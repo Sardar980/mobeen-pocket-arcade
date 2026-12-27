@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createBrickBreakerState, launchStuckBalls, stepBrickBreaker } from '../games/brick-breaker/engine';
-import { createMazeLevelState, moveMazePlayer } from '../games/maze-escape/engine';
+import { GAMES_CATALOG, MISSIONS_CATALOG, STORE_CATALOG } from '../data/catalog';
+import { getLevelMeta, TOTAL_LEVELS_PER_GAME } from '../data/levels';
+import { buildBrickStage, createBrickBreakerState, launchStuckBalls, stepBrickBreaker } from '../games/brick-breaker/engine';
+import { bfsReachable, createMazeLevelState, moveMazePlayer } from '../games/maze-escape/engine';
 import {
   clearMismatchedCards,
   createMemoryMasterState,
@@ -25,6 +27,7 @@ import {
   normalizeDateRollovers,
   purchaseStoreItemState,
   recordVerifiedSession,
+  sanitizeAndHydrateSnapshot,
   validateAndParseBackup,
   validateSessionResult,
 } from '../services/storage';
@@ -141,12 +144,16 @@ describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () =
     state.traffic.push({
       id: 999,
       lane: state.playerLane,
+      targetLane: state.playerLane,
+      xOffset: 0,
+      shiftSignalTicks: 0,
       y: state.playerY,
       w: 36,
       h: 62,
       speed: 2,
       kind: 'sedan',
       color: '#fff',
+      nearMissed: false,
     });
     const { events } = stepRoadRush(state, false);
     expect(events).toContain('crash');
@@ -155,7 +162,7 @@ describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () =
 
   it('Game 7: Maze Escape generates solvable maze with key, locked door, and exit', () => {
     const state = createMazeLevelState(1, 0);
-    expect(state.size).toBe(11);
+    expect(state.size).toBe(9);
     expect(state.grid[state.exitY][state.exitX]).toBe(5);
     const hasKeyTile = state.grid.some((row) => row.includes(2));
     expect(hasKeyTile).toBe(true);
@@ -302,5 +309,142 @@ describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () =
     expect(rolled.dailyGamesPlayed).toBe(0);
     expect(rolled.weeklyGamesPlayed).toBe(0);
     expect(rolled.stats['road-rush'].highScore).toBe(640);
+  });
+
+  it('800-Level Expansion: validates 100 progressive levels for all 8 games, 100 unique solvable mazes, and 108+ missions', () => {
+    expect(TOTAL_LEVELS_PER_GAME).toBe(100);
+    expect(MISSIONS_CATALOG.length).toBeGreaterThanOrEqual(100);
+    expect(STORE_CATALOG.length).toBeGreaterThanOrEqual(30);
+
+    // Every one of the 8 games must generate 100 valid levels with Boss/Special on every 10th
+    for (const game of GAMES_CATALOG) {
+      for (let lvl = 1; lvl <= 100; lvl++) {
+        const meta = getLevelMeta(game.id, lvl);
+        expect(meta.level).toBe(lvl);
+        expect(meta.isBossOrSpecial).toBe(lvl % 10 === 0);
+        expect(meta.xpReward).toBeGreaterThan(0);
+        expect(meta.coinReward).toBeGreaterThan(0);
+      }
+    }
+
+    // All 100 Brick Breaker levels generate breakable bricks
+    for (let lvl = 1; lvl <= 100; lvl++) {
+      const bricks = buildBrickStage(lvl, 440);
+      expect(bricks.filter((b) => b.kind !== 'steel').length).toBeGreaterThan(0);
+    }
+
+    // All 100 Maze Escape levels are genuinely unique AND BFS-solvable (key reachable before door, exit reachable after unlock)
+    const mazeSignatures = new Set<string>();
+    for (let lvl = 1; lvl <= 100; lvl++) {
+      const m = createMazeLevelState(lvl, 0);
+      const sig = m.grid.map((row) => row.join('')).join('|');
+      mazeSignatures.add(sig);
+
+      // Verify Gold Key exists and is reachable without crossing locked doors
+      const preDoor = bfsReachable(m.grid, 1, 1, new Set([1, 3, 5]));
+      let keyFoundAndReachable = false;
+      for (let y = 0; y < m.size; y++) {
+        for (let x = 0; x < m.size; x++) {
+          if (m.grid[y][x] === 2 && preDoor.has(`${x},${y}`)) {
+            keyFoundAndReachable = true;
+          }
+        }
+      }
+      expect(keyFoundAndReachable).toBe(true);
+
+      // Verify Exit is reachable once locked doors are opened
+      const postDoor = bfsReachable(m.grid, 1, 1, new Set([1]));
+      expect(postDoor.has(`${m.exitX},${m.exitY}`)).toBe(true);
+    }
+    expect(mazeSignatures.size).toBe(100);
+  });
+
+  it('Level Unlocking, 10th-Level Milestone Bonus Non-Duplication & v1->v2 Save Backward Compatibility', () => {
+    // Simulate legacy v1 save (no levelProgress field)
+    const legacyV1Save = {
+      version: 1,
+      profile: {
+        id: 'guest-legacy',
+        displayName: 'LEGACY MOBEEN',
+        title: 'Arcade Ace',
+        mode: 'guest' as const,
+        createdAt: 1700000000000,
+        xp: 1250,
+        coins: 540,
+        totalCoinsEarned: 900,
+        badges: ['Guest Founder', 'Snake Ace'],
+      },
+      inventory: ['snake-skin-cyber-cyan', 'avatar-pixel-knight'],
+      equipped: {
+        'snake-skin': 'snake-skin-cyber-cyan',
+        'ship-skin': 'ship-skin-vanguard',
+        'vehicle-skin': 'vehicle-skin-crimson-gt',
+        'pixel-theme': 'pixel-theme-obsidian',
+        avatar: 'avatar-pixel-knight',
+        background: 'bg-obsidian',
+        effect: 'fx-standard',
+      },
+      stats: {
+        'snake-classic': { plays: 9, highScore: 340, totalScore: 1800 },
+      },
+    };
+
+    let state = sanitizeAndHydrateSnapshot(legacyV1Save as never);
+    // All existing player data preserved intact!
+    expect(state.profile.displayName).toBe('LEGACY MOBEEN');
+    expect(state.profile.xp).toBe(1250);
+    expect(state.profile.coins).toBe(540);
+    expect(state.inventory).toContain('avatar-pixel-knight');
+    expect(state.equipped.avatar).toBe('avatar-pixel-knight');
+    expect(state.equipped['paddle-skin']).toBe('paddle-skin-neon-edge');
+    expect(state.stats['snake-classic'].highScore).toBe(340);
+    expect(state.levelProgress['snake-classic'].highestUnlockedLevel).toBe(1);
+
+    // Completing Level 1 unlocks Level 2
+    const clear1 = recordVerifiedSession(state, {
+      gameId: 'snake-classic',
+      score: 180,
+      durationSeconds: 30,
+      completed: true,
+      metrics: { levelNumber: 1, levelCompleted: true, perfectRun: true, foodEaten: 6 },
+      timestamp: Date.now(),
+    });
+    expect(clear1.summary?.unlockedNextLevel).toBe(2);
+    expect(clear1.summary?.perfectBonusCoins).toBeGreaterThan(0);
+    expect(clear1.nextState.levelProgress['snake-classic'].highestUnlockedLevel).toBe(2);
+
+    // Unlock up to Level 10 and verify Boss Milestone bonus is awarded ONCE and never duplicated on replay
+    state = {
+      ...clear1.nextState,
+      levelProgress: {
+        ...clear1.nextState.levelProgress,
+        'snake-classic': {
+          ...clear1.nextState.levelProgress['snake-classic'],
+          highestUnlockedLevel: 10,
+          currentLevel: 10,
+        },
+      },
+    };
+    const bossFirst = recordVerifiedSession(state, {
+      gameId: 'snake-classic',
+      score: 480,
+      durationSeconds: 45,
+      completed: true,
+      metrics: { levelNumber: 10, levelCompleted: true, perfectRun: true, foodEaten: 11 },
+      timestamp: Date.now(),
+    });
+    expect(bossFirst.summary?.milestoneBonusCoins).toBeGreaterThan(0);
+    expect(bossFirst.nextState.levelProgress['snake-classic'].highestUnlockedLevel).toBe(11);
+
+    // Replaying Boss Level 10 must NOT award duplicate milestone bonus
+    const bossReplay = recordVerifiedSession(bossFirst.nextState, {
+      gameId: 'snake-classic',
+      score: 520,
+      durationSeconds: 42,
+      completed: true,
+      metrics: { levelNumber: 10, levelCompleted: true, perfectRun: true, foodEaten: 11 },
+      timestamp: Date.now(),
+    });
+    expect(bossReplay.summary?.milestoneBonusCoins).toBe(0);
   });
 });

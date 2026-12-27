@@ -298,6 +298,8 @@ export function HubDashboard({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {filteredGames.map((game) => {
             const st = state.stats[game.id];
+            const lp = state.levelProgress[game.id];
+            const clearedCount = Object.keys(lp.completedLevels).length;
             return (
               <div
                 key={game.id}
@@ -331,13 +333,23 @@ export function HubDashboard({
                     </p>
                   </div>
 
-                  <div className="space-y-2.5 pt-2 border-t border-slate-800/70">
-                    <div className="flex items-center justify-between font-mono-arcade text-[11px]">
-                      <span className="text-amber-300 flex items-center gap-1">
-                        <Trophy className="w-3.5 h-3.5" />
-                        {st.highScore}
-                      </span>
-                      <span className="text-slate-400">{st.plays} plays • {game.players}</span>
+                  <div className="space-y-2 pt-2 border-t border-slate-800/70">
+                    <div>
+                      <div className="flex items-center justify-between font-mono-arcade text-[10px] mb-1">
+                        <span className="text-emerald-300 font-bold">
+                          LVL {lp.currentLevel}/100 ({clearedCount} cleared)
+                        </span>
+                        <span className="text-amber-300 flex items-center gap-1">
+                          <Trophy className="w-3 h-3" />
+                          {st.highScore}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full bg-gradient-to-r ${game.accent}`}
+                          style={{ width: `${Math.max(2, clearedCount)}%` }}
+                        />
+                      </div>
                     </div>
 
                     <button
@@ -346,7 +358,7 @@ export function HubDashboard({
                       className={`w-full py-2.5 rounded-xl bg-gradient-to-r ${game.accent} text-slate-950 font-display font-extrabold text-xs tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 transition active:scale-95`}
                     >
                       <Play className="w-3.5 h-3.5 fill-slate-950" />
-                      PLAY {game.title.split(' ')[0]}
+                      PLAY LVL {lp.currentLevel}
                     </button>
                   </div>
                 </div>

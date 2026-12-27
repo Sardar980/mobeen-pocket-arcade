@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mobeen-pocket-arcade-v2';
+const CACHE_NAME = 'mobeen-pocket-arcade-v3';
 const APP_SHELL = [
   '/',
   '/index.html',

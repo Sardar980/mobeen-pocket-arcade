@@ -1,3 +1,6 @@
+import { createSeededRng, getSpaceDefenderLevel } from '../../data/levels';
+import type { SpaceDefenderLevelConfig } from '../../data/levels';
+
 export interface SpaceBullet {
   x: number;
   y: number;
@@ -17,7 +20,7 @@ export interface SpaceEnemy {
   maxHp: number;
   vx: number;
   vy: number;
-  kind: 'scout' | 'zig' | 'heavy' | 'boss';
+  kind: 'scout' | 'zig' | 'heavy' | 'asteroid' | 'boss';
   fireCooldown: number;
   phase: number;
 }
@@ -39,6 +42,8 @@ export interface SpaceParticle {
 }
 
 export interface SpaceDefenderState {
+  level: number;
+  levelConfig: SpaceDefenderLevelConfig;
   width: number;
   height: number;
   playerX: number;
@@ -52,6 +57,7 @@ export interface SpaceDefenderState {
   rapidTicks: number;
   fireCooldown: number;
   wave: number;
+  totalWaves: number;
   wavesCleared: number;
   bossesDefeated: number;
   score: number;
@@ -61,83 +67,118 @@ export interface SpaceDefenderState {
   particles: SpaceParticle[];
   stars: Array<{ x: number; y: number; spd: number; size: number }>;
   nextEnemyId: number;
+  weaponColor: string;
+  missionComplete: boolean;
   gameOver: boolean;
 }
 
 export function spawnWaveEnemies(
   wave: number,
   width: number,
-  nextIdStart: number
+  nextIdStart: number,
+  cfg?: SpaceDefenderLevelConfig
 ): { enemies: SpaceEnemy[]; nextId: number } {
   const enemies: SpaceEnemy[] = [];
   let id = nextIdStart;
+  const rng = createSeededRng((cfg?.seed ?? 3000) + wave * 37);
 
-  if (wave % 3 === 0) {
-    // Boss Wave!
-    const bossHp = 28 + wave * 8;
+  const isBossWave = cfg ? cfg.hasBoss && wave === cfg.wavesInMission : wave % 3 === 0;
+  const speedScale = cfg?.enemySpeedScale ?? 1;
+  const hpScale = cfg?.enemyHpScale ?? 1;
+
+  if (isBossWave) {
+    const bossHp = cfg ? cfg.bossHp : 28 + wave * 8;
     enemies.push({
       id: id++,
       x: width / 2,
       y: 78,
-      w: 96,
+      w: 98,
       h: 48,
       hp: bossHp,
       maxHp: bossHp,
-      vx: 2.1 + wave * 0.15,
+      vx: 2.0 * speedScale,
       vy: 0,
       kind: 'boss',
-      fireCooldown: 45,
+      fireCooldown: 42,
       phase: 0,
     });
-    // Escort scouts
     for (let i = 0; i < 4; i++) {
       enemies.push({
         id: id++,
         x: 70 + i * ((width - 140) / 3),
-        y: 145,
+        y: 146,
         w: 30,
         h: 24,
-        hp: 2,
-        maxHp: 2,
-        vx: (i % 2 === 0 ? 1 : -1) * 1.6,
-        vy: 0.15,
+        hp: Math.max(2, Math.round(2 * hpScale)),
+        maxHp: Math.max(2, Math.round(2 * hpScale)),
+        vx: (i % 2 === 0 ? 1 : -1) * 1.5 * speedScale,
+        vy: 0.14,
         kind: 'scout',
-        fireCooldown: 60 + i * 20,
+        fireCooldown: 55 + i * 20,
         phase: i,
       });
     }
     return { enemies, nextId: id };
   }
 
-  const cols = Math.min(7, 4 + Math.floor(wave / 2));
-  const rows = Math.min(4, 2 + Math.floor((wave + 1) / 2));
+  const levelNum = cfg?.level ?? wave;
+  const cols = Math.min(7, 4 + Math.floor(levelNum / 18) + (wave > 1 ? 1 : 0));
+  const rows = Math.min(4, 2 + Math.floor((levelNum + 10) / 30));
   const spacingX = (width - 96) / Math.max(1, cols - 1);
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const kind: SpaceEnemy['kind'] = r === 0 && wave >= 2 ? 'heavy' : r === 1 ? 'zig' : 'scout';
-      const hp = kind === 'heavy' ? 3 + Math.floor(wave / 3) : kind === 'zig' ? 2 : 1;
+      const kind: SpaceEnemy['kind'] =
+        r === 0 && (levelNum >= 3 || wave >= 2) ? 'heavy' : r === 1 || cfg?.missionKind === 'swarm-blitz' ? 'zig' : 'scout';
+      const baseHp = kind === 'heavy' ? 3 : kind === 'zig' ? 2 : 1;
+      const hp = Math.max(1, Math.round(baseHp * hpScale));
       enemies.push({
         id: id++,
         x: 48 + c * spacingX,
-        y: 52 + r * 42,
+        y: 52 + r * 40,
         w: kind === 'heavy' ? 36 : 28,
         h: 24,
         hp,
         maxHp: hp,
-        vx: (1.1 + wave * 0.14) * (r % 2 === 0 ? 1 : -1),
-        vy: 0.12 + wave * 0.02,
+        vx: (1.05 + (cfg?.missionKind === 'swarm-blitz' ? 0.55 : 0)) * speedScale * (r % 2 === 0 ? 1 : -1),
+        vy: (0.1 + levelNum * 0.002) * speedScale,
         kind,
-        fireCooldown: 55 + Math.floor(Math.random() * 110),
+        fireCooldown: Math.max(45, 130 - levelNum) + Math.floor(rng() * 80),
         phase: c * 0.7 + r,
       });
     }
   }
+
+  // Spawn tumbling asteroids on Asteroid Field missions
+  const asteroidCount = cfg?.asteroidCount ?? 0;
+  for (let i = 0; i < asteroidCount; i++) {
+    enemies.push({
+      id: id++,
+      x: 36 + rng() * (width - 72),
+      y: -20 - i * 48,
+      w: 28,
+      h: 28,
+      hp: 2,
+      maxHp: 2,
+      vx: (rng() - 0.5) * 1.4,
+      vy: 1.5 + rng() * 1.1,
+      kind: 'asteroid',
+      fireCooldown: 99999,
+      phase: rng() * 6,
+    });
+  }
+
   return { enemies, nextId: id };
 }
 
-export function createSpaceDefenderState(width = 440, height = 540): SpaceDefenderState {
-  const { enemies, nextId } = spawnWaveEnemies(1, width, 1);
+export function createSpaceDefenderState(
+  width = 440,
+  height = 540,
+  level = 1,
+  weaponColor = '#00f5d4'
+): SpaceDefenderState {
+  const cfg = getSpaceDefenderLevel(level);
+  const { enemies, nextId } = spawnWaveEnemies(1, width, 1, cfg);
   const stars = Array.from({ length: 48 }, () => ({
     x: Math.random() * width,
     y: Math.random() * height,
@@ -146,6 +187,8 @@ export function createSpaceDefenderState(width = 440, height = 540): SpaceDefend
   }));
 
   return {
+    level: cfg.level,
+    levelConfig: cfg,
     width,
     height,
     playerX: width / 2,
@@ -154,11 +197,12 @@ export function createSpaceDefenderState(width = 440, height = 540): SpaceDefend
     playerH: 28,
     hp: 5,
     maxHp: 5,
-    shieldTicks: 0,
+    shieldTicks: cfg.isBossOrSpecial ? 240 : 0,
     tripleTicks: 0,
     rapidTicks: 0,
     fireCooldown: 0,
     wave: 1,
+    totalWaves: cfg.wavesInMission,
     wavesCleared: 0,
     bossesDefeated: 0,
     score: 0,
@@ -168,6 +212,8 @@ export function createSpaceDefenderState(width = 440, height = 540): SpaceDefend
     particles: [],
     stars,
     nextEnemyId: nextId,
+    weaponColor,
+    missionComplete: false,
     gameOver: false,
   };
 }
@@ -183,12 +229,11 @@ export function stepSpaceDefender(
   input: SpaceInput,
   hyperFx = false
 ): {
-  events: Array<'shoot' | 'hit' | 'explode' | 'powerup' | 'wave' | 'gameover'>;
+  events: Array<'shoot' | 'hit' | 'explode' | 'powerup' | 'wave' | 'clear' | 'gameover'>;
 } {
-  const events: Array<'shoot' | 'hit' | 'explode' | 'powerup' | 'wave' | 'gameover'> = [];
-  if (state.gameOver) return { events };
+  const events: Array<'shoot' | 'hit' | 'explode' | 'powerup' | 'wave' | 'clear' | 'gameover'> = [];
+  if (state.gameOver || state.missionComplete) return { events };
 
-  // Move stars
   for (const st of state.stars) {
     st.y += st.spd;
     if (st.y > state.height) {
@@ -197,44 +242,40 @@ export function stepSpaceDefender(
     }
   }
 
-  // Player movement
   if (input.targetX !== null) {
     const diff = input.targetX - state.playerX;
     state.playerX += Math.sign(diff) * Math.min(Math.abs(diff), 9);
   } else {
-    state.playerX += input.moveDir * 6.2;
+    state.playerX += input.moveDir * 6.4;
   }
   state.playerX = Math.max(24, Math.min(state.width - 24, state.playerX));
 
-  // Timers
   if (state.shieldTicks > 0) state.shieldTicks--;
   if (state.tripleTicks > 0) state.tripleTicks--;
   if (state.rapidTicks > 0) state.rapidTicks--;
   if (state.fireCooldown > 0) state.fireCooldown--;
 
-  // Player firing
   if (input.firing && state.fireCooldown <= 0) {
-    state.fireCooldown = state.rapidTicks > 0 ? 6 : 12;
+    state.fireCooldown = state.rapidTicks > 0 ? 6 : 11;
     events.push('shoot');
     if (state.tripleTicks > 0) {
       state.bullets.push(
-        { x: state.playerX, y: state.playerY - 16, vx: 0, vy: -9.5, fromPlayer: true, color: '#00f5d4' },
-        { x: state.playerX - 10, y: state.playerY - 12, vx: -1.8, vy: -9, fromPlayer: true, color: '#ffd166' },
-        { x: state.playerX + 10, y: state.playerY - 12, vx: 1.8, vy: -9, fromPlayer: true, color: '#ffd166' }
+        { x: state.playerX, y: state.playerY - 16, vx: 0, vy: -9.8, fromPlayer: true, color: state.weaponColor },
+        { x: state.playerX - 10, y: state.playerY - 12, vx: -1.8, vy: -9.2, fromPlayer: true, color: '#ffd166' },
+        { x: state.playerX + 10, y: state.playerY - 12, vx: 1.8, vy: -9.2, fromPlayer: true, color: '#ffd166' }
       );
     } else {
       state.bullets.push({
         x: state.playerX,
         y: state.playerY - 16,
         vx: 0,
-        vy: -9.5,
+        vy: -9.8,
         fromPlayer: true,
-        color: '#00f5d4',
+        color: state.weaponColor,
       });
     }
   }
 
-  // Update bullets
   for (const b of state.bullets) {
     b.x += b.vx;
     b.y += b.vy;
@@ -243,7 +284,7 @@ export function stepSpaceDefender(
     (b) => b.y > -20 && b.y < state.height + 20 && b.x > -20 && b.x < state.width + 20
   );
 
-  // Update enemies & enemy firing
+  // Update enemies & asteroids
   for (const en of state.enemies) {
     en.phase += 0.06;
     en.x += en.vx + (en.kind === 'zig' ? Math.sin(en.phase) * 1.4 : 0);
@@ -253,27 +294,51 @@ export function stepSpaceDefender(
       en.vx = -en.vx;
       en.x = Math.max(en.w / 2 + 10, Math.min(state.width - en.w / 2 - 10, en.x));
     }
+
+    if (en.kind === 'asteroid') {
+      if (en.y > state.height + 25) {
+        en.hp = 0; // Asteroid passed safely
+      } else if (
+        Math.abs(en.x - state.playerX) < (en.w + state.playerW) * 0.42 &&
+        Math.abs(en.y - state.playerY) < (en.h + state.playerH) * 0.42
+      ) {
+        en.hp = 0;
+        if (state.shieldTicks > 0) {
+          state.shieldTicks = Math.max(0, state.shieldTicks - 120);
+        } else {
+          state.hp -= 1;
+          events.push('hit');
+          if (state.hp <= 0) {
+            state.hp = 0;
+            state.gameOver = true;
+            events.push('gameover');
+          }
+        }
+      }
+      continue;
+    }
+
     if (en.kind !== 'boss' && en.y > state.height - 95) {
       en.y = 55;
     }
 
     en.fireCooldown--;
     if (en.fireCooldown <= 0) {
+      const fScale = state.levelConfig.enemyFireRateScale;
       if (en.kind === 'boss') {
-        en.fireCooldown = Math.max(26, 48 - state.wave * 2);
-        // 3-way boss plasma spread
+        en.fireCooldown = Math.max(24, Math.round(46 / Math.sqrt(fScale)));
         state.bullets.push(
           { x: en.x, y: en.y + 24, vx: 0, vy: 4.5, fromPlayer: false, color: '#ff3e8a' },
-          { x: en.x - 24, y: en.y + 20, vx: -1.4, vy: 4.1, fromPlayer: false, color: '#a855f7' },
-          { x: en.x + 24, y: en.y + 20, vx: 1.4, vy: 4.1, fromPlayer: false, color: '#a855f7' }
+          { x: en.x - 24, y: en.y + 20, vx: -1.5, vy: 4.1, fromPlayer: false, color: '#a855f7' },
+          { x: en.x + 24, y: en.y + 20, vx: 1.5, vy: 4.1, fromPlayer: false, color: '#a855f7' }
         );
       } else {
-        en.fireCooldown = Math.max(60, 155 - state.wave * 8) + Math.floor(Math.random() * 80);
+        en.fireCooldown = Math.max(52, Math.round(150 / fScale)) + Math.floor(Math.random() * 80);
         state.bullets.push({
           x: en.x,
           y: en.y + 12,
           vx: 0,
-          vy: 3.6 + state.wave * 0.16,
+          vy: 3.6 + state.level * 0.025,
           fromPlayer: false,
           color: '#fb7185',
         });
@@ -281,7 +346,7 @@ export function stepSpaceDefender(
     }
   }
 
-  // Player bullet vs enemies
+  // Player bullets vs enemies & asteroids
   const remainingBullets: SpaceBullet[] = [];
   for (const b of state.bullets) {
     if (!b.fromPlayer) {
@@ -290,15 +355,14 @@ export function stepSpaceDefender(
     }
     let hit = false;
     for (const en of state.enemies) {
-      if (
-        Math.abs(b.x - en.x) < en.w / 2 + 4 &&
-        Math.abs(b.y - en.y) < en.h / 2 + 6
-      ) {
+      if (en.hp <= 0) continue;
+      if (Math.abs(b.x - en.x) < en.w / 2 + 4 && Math.abs(b.y - en.y) < en.h / 2 + 6) {
         en.hp -= 1;
         hit = true;
         if (en.hp <= 0) {
           events.push('explode');
-          const pts = en.kind === 'boss' ? 500 : en.kind === 'heavy' ? 60 : en.kind === 'zig' ? 40 : 25;
+          const pts =
+            en.kind === 'boss' ? 550 : en.kind === 'heavy' ? 65 : en.kind === 'zig' ? 45 : en.kind === 'asteroid' ? 35 : 25;
           state.score += pts;
           if (en.kind === 'boss') state.bossesDefeated += 1;
 
@@ -312,12 +376,11 @@ export function stepSpaceDefender(
               vx: Math.cos(ang) * spd,
               vy: Math.sin(ang) * spd,
               life: 1,
-              color: en.kind === 'boss' ? '#ffd166' : '#a855f7',
+              color: en.kind === 'boss' ? '#ffd166' : en.kind === 'asteroid' ? '#94a3b8' : '#a855f7',
             });
           }
 
-          // Chance to drop power-up
-          if (en.kind === 'boss' || Math.random() < 0.16) {
+          if (en.kind === 'boss' || Math.random() < 0.2) {
             const kinds: SpacePowerUp['kind'][] = ['triple', 'shield', 'rapid', 'heal'];
             state.powerUps.push({
               x: en.x,
@@ -347,17 +410,6 @@ export function stepSpaceDefender(
       } else {
         state.hp -= 1;
         events.push('hit');
-        for (let i = 0; i < 12; i++) {
-          const a = Math.random() * Math.PI * 2;
-          state.particles.push({
-            x: state.playerX,
-            y: state.playerY,
-            vx: Math.cos(a) * 3,
-            vy: Math.sin(a) * 3,
-            life: 1,
-            color: '#ff3e8a',
-          });
-        }
         if (state.hp <= 0) {
           state.hp = 0;
           state.gameOver = true;
@@ -369,12 +421,11 @@ export function stepSpaceDefender(
     return true;
   });
 
-  // Update power-ups
+  // Power-ups
   state.powerUps = state.powerUps.filter((p) => {
     p.y += p.vy;
     if (p.y > state.height + 20) return false;
-    const caught = Math.abs(p.x - state.playerX) < 28 && Math.abs(p.y - state.playerY) < 26;
-    if (caught) {
+    if (Math.abs(p.x - state.playerX) < 28 && Math.abs(p.y - state.playerY) < 26) {
       events.push('powerup');
       state.score += 40;
       if (p.kind === 'triple') state.tripleTicks = 420;
@@ -386,7 +437,6 @@ export function stepSpaceDefender(
     return true;
   });
 
-  // Update particles
   state.particles = state.particles.filter((p) => p.life > 0.04);
   for (const p of state.particles) {
     p.x += p.vx;
@@ -394,15 +444,21 @@ export function stepSpaceDefender(
     p.life -= 0.04;
   }
 
-  // Advance Wave when cleared
+  // Wave progression & Mission Clear!
   if (state.enemies.length === 0 && !state.gameOver) {
     state.wavesCleared += 1;
-    state.wave += 1;
     state.score += 120;
-    const spawned = spawnWaveEnemies(state.wave, state.width, state.nextEnemyId);
-    state.enemies = spawned.enemies;
-    state.nextEnemyId = spawned.nextId;
-    events.push('wave');
+    if (state.wave >= state.totalWaves) {
+      state.missionComplete = true;
+      state.score += 200 + state.level * 15;
+      events.push('clear');
+    } else {
+      state.wave += 1;
+      const spawned = spawnWaveEnemies(state.wave, state.width, state.nextEnemyId, state.levelConfig);
+      state.enemies = spawned.enemies;
+      state.nextEnemyId = spawned.nextId;
+      events.push('wave');
+    }
   }
 
   return { events };

@@ -6,9 +6,11 @@ import { STORE_CATALOG } from '../data/catalog';
 import type { StoreCategory } from '../types/arcade';
 
 const CATEGORY_TABS: Array<{ id: 'all' | StoreCategory; label: string }> = [
-  { id: 'all', label: 'All Items' },
+  { id: 'all', label: `All (${STORE_CATALOG.length})` },
   { id: 'snake-skin', label: 'Snake Skins' },
   { id: 'ship-skin', label: 'Spaceships' },
+  { id: 'weapon-fx', label: 'Space Weapons' },
+  { id: 'paddle-skin', label: 'Paddle Designs' },
   { id: 'vehicle-skin', label: 'Road Vehicles' },
   { id: 'avatar', label: 'Avatars' },
   { id: 'background', label: 'Backgrounds' },

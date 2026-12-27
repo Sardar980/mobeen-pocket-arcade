@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Clock, Shield } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import { getStoreItem } from '../../data/catalog';
+import { getSnakeNeonLevel, TOTAL_LEVELS_PER_GAME } from '../../data/levels';
 import { GameActionBar, TouchDPad } from '../shared/GameControls';
 import type { Direction, GameComponentProps } from '../shared/GameControls';
 import {
-  createSnakeNeonState,
+  createSnakeNeonLevelState,
   queueNeonDirection,
   stepSnakeNeon,
 } from './engine';
-import type { NeonArenaId, NeonDifficulty, SnakeNeonState } from './engine';
+import type { SnakeNeonState } from './engine';
 
 interface Particle {
   x: number;
@@ -20,47 +22,56 @@ interface Particle {
 }
 
 export function SnakeNeonGame({
+  level,
+  onSelectLevel,
+  onOpenLevelMap,
   onGameEnd,
   highScore,
   touchSize,
   equippedSnakeSkin = 'snake-skin-cyber-cyan',
   hyperFx = false,
 }: GameComponentProps) {
-  const [arena, setArena] = useState<NeonArenaId>('twin-gates');
-  const [difficulty, setDifficulty] = useState<NeonDifficulty>('turbo');
+  const levelCfg = getSnakeNeonLevel(level);
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [hud, setHud] = useState({ score: 0, multiplier: 1, foodEaten: 0, gameOver: false });
+  const [hud, setHud] = useState({
+    score: 0,
+    multiplier: 1,
+    foodEaten: 0,
+    specials: 0,
+    hasShield: levelCfg.isBossOrSpecial,
+    timeLeft: levelCfg.timeLimitSec,
+    gameOver: false,
+    levelCleared: false,
+  });
 
   const skin = getStoreItem(equippedSnakeSkin);
   const primaryColor = skin?.previewPrimary ?? '#00f5d4';
   const secondaryColor = skin?.previewSecondary ?? '#0ea5e9';
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef<SnakeNeonState>(createSnakeNeonState('twin-gates', 'turbo'));
+  const stateRef = useRef<SnakeNeonState>(createSnakeNeonLevelState(level));
   const particlesRef = useRef<Particle[]>([]);
   const startTimeRef = useRef<number>(0);
   const reportedRef = useRef(false);
   const swipeRef = useRef<{ x: number; y: number } | null>(null);
 
-  const spawnParticles = useCallback((gx: number, gy: number, color: string) => {
-    const cell = 440 / stateRef.current.gridSize;
-    const cx = (gx + 0.5) * cell;
-    const cy = (gy + 0.5) * cell;
-    const count = hyperFx ? 18 : 10;
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 1.2 + Math.random() * 3.5;
-      particlesRef.current.push({
-        x: cx,
-        y: cy,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 1,
-        color,
-      });
-    }
-  }, [hyperFx]);
+  const spawnParticles = useCallback(
+    (gx: number, gy: number, color: string) => {
+      const cell = 440 / stateRef.current.gridSize;
+      const cx = (gx + 0.5) * cell;
+      const cy = (gy + 0.5) * cell;
+      const count = hyperFx ? 18 : 10;
+      const next: Particle[] = [...particlesRef.current];
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 1.2 + Math.random() * 3.5;
+        next.push({ x: cx, y: cy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 1, color });
+      }
+      particlesRef.current = next;
+    },
+    [hyperFx]
+  );
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -73,11 +84,9 @@ export function SnakeNeonGame({
     const h = canvas.height;
     const cell = w / s.gridSize;
 
-    // Deep neon cyber background
     ctx.fillStyle = '#050814';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle cyber grid lines
     ctx.strokeStyle = 'rgba(0, 245, 212, 0.07)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= s.gridSize; i++) {
@@ -92,7 +101,7 @@ export function SnakeNeonGame({
       ctx.stroke();
     }
 
-    // Arena obstacles
+    // Static obstacles
     ctx.shadowBlur = 10;
     ctx.shadowColor = '#9b5de5';
     for (const o of s.obstacles) {
@@ -101,6 +110,16 @@ export function SnakeNeonGame({
       ctx.strokeStyle = '#c084fc';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(o.x * cell + 3, o.y * cell + 3, cell - 6, cell - 6);
+    }
+
+    // Moving neon lasers
+    ctx.shadowBlur = 14;
+    ctx.shadowColor = '#ff3e8a';
+    for (const l of s.movingLasers) {
+      ctx.fillStyle = '#ff3e8a';
+      ctx.beginPath();
+      ctx.roundRect(l.x * cell + 2, l.y * cell + 2, cell - 4, cell - 4, 4);
+      ctx.fill();
     }
 
     // Regular food orb
@@ -113,16 +132,18 @@ export function SnakeNeonGame({
     ctx.arc(fx, fy, cell * 0.34, 0, Math.PI * 2);
     ctx.fill();
 
-    // Special food orb
+    // Special glowing orb
     if (s.specialFood) {
       const sx = (s.specialFood.x + 0.5) * cell;
       const sy = (s.specialFood.y + 0.5) * cell;
       const color =
-        s.specialFood.kind === 'mega-gold'
+        s.specialFood.kind === 'mega-gold' || s.specialFood.kind === 'coin'
           ? '#ffd166'
-          : s.specialFood.kind === 'speed-surge'
+          : s.specialFood.kind === 'speed-surge' || s.specialFood.kind === 'shield'
             ? '#00f5d4'
-            : '#ff3e8a';
+            : s.specialFood.kind === 'slow-mo'
+              ? '#38bdf8'
+              : '#ff3e8a';
       ctx.shadowBlur = 18;
       ctx.shadowColor = color;
       ctx.fillStyle = color;
@@ -148,36 +169,72 @@ export function SnakeNeonGame({
       ctx.globalAlpha = 1;
     });
 
-    // Update & render particles
+    // Particles (immutably updated)
     ctx.shadowBlur = 8;
-    particlesRef.current = particlesRef.current.filter((p) => p.life > 0.04);
+    const alive: Particle[] = [];
     for (const p of particlesRef.current) {
-      p.x += p.vx;
-      p.y += p.vy;
-      p.life -= 0.05;
-      ctx.globalAlpha = p.life;
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+      const life = p.life - 0.05;
+      if (life > 0.04) {
+        const nx = p.x + p.vx;
+        const ny = p.y + p.vy;
+        ctx.globalAlpha = life;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.fillRect(nx - 2, ny - 2, 4, 4);
+        alive.push({ ...p, x: nx, y: ny, life });
+      }
     }
+    particlesRef.current = alive;
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
   }, [primaryColor, secondaryColor]);
 
-  const startGame = useCallback(
-    (nextArena = arena, nextDiff = difficulty) => {
-      stateRef.current = createSnakeNeonState(nextArena, nextDiff);
-      particlesRef.current = [];
-      startTimeRef.current = Date.now();
-      reportedRef.current = false;
-      setHud({ score: 0, multiplier: 1, foodEaten: 0, gameOver: false });
-      setPaused(false);
-      setRunning(true);
-      soundEngine.play('start');
-      draw();
+  const reportEnd = useCallback(
+    (s: SnakeNeonState, cleared: boolean) => {
+      if (reportedRef.current) return;
+      reportedRef.current = true;
+      const perfect = cleared && !s.shieldUsed;
+      onGameEnd({
+        gameId: 'snake-neon',
+        score: s.score,
+        durationSeconds: Math.max(1, (Date.now() - startTimeRef.current) / 1000),
+        completed: cleared,
+        metrics: {
+          levelNumber: s.level,
+          levelCompleted: cleared,
+          perfectRun: perfect,
+          starsEarned: cleared ? (perfect ? 3 : 2) : 1,
+          foodEaten: s.foodEaten,
+          coinsCollected: s.coinsCollected,
+          mode: s.levelConfig.themeName,
+        },
+        timestamp: Date.now(),
+      });
     },
-    [arena, difficulty, draw]
+    [onGameEnd]
   );
+
+  const startGame = useCallback(() => {
+    const fresh = createSnakeNeonLevelState(level);
+    stateRef.current = fresh;
+    particlesRef.current = [];
+    startTimeRef.current = Date.now();
+    reportedRef.current = false;
+    setHud({
+      score: 0,
+      multiplier: 1,
+      foodEaten: 0,
+      specials: 0,
+      hasShield: fresh.hasShield,
+      timeLeft: fresh.timeLeftSec,
+      gameOver: false,
+      levelCleared: false,
+    });
+    setPaused(false);
+    setRunning(true);
+    soundEngine.play('start');
+    draw();
+  }, [level, draw]);
 
   const handleDirection = useCallback(
     (dir: Direction) => {
@@ -188,9 +245,9 @@ export function SnakeNeonGame({
   );
 
   useEffect(() => {
-    stateRef.current = createSnakeNeonState(arena, difficulty);
+    stateRef.current = createSnakeNeonLevelState(level);
     draw();
-  }, [arena, difficulty, draw]);
+  }, [level, draw]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -199,7 +256,7 @@ export function SnakeNeonGame({
       else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') handleDirection('DOWN');
       else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') handleDirection('LEFT');
       else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') handleDirection('RIGHT');
-      else if ((e.key === 'p' || e.key === 'P' || e.key === ' ') && running && !stateRef.current.gameOver) {
+      else if ((e.key === 'p' || e.key === 'P' || e.key === ' ') && running && !stateRef.current.gameOver && !stateRef.current.levelCleared) {
         setPaused((p) => !p);
       } else if (e.key === 'r' || e.key === 'R') {
         startGame();
@@ -209,9 +266,25 @@ export function SnakeNeonGame({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleDirection, running, startGame]);
 
-  // Game tick loop
   useEffect(() => {
-    if (!running || paused || hud.gameOver) return;
+    if (!running || paused || hud.gameOver || hud.levelCleared || stateRef.current.timeLeftSec === null) return;
+    const interval = window.setInterval(() => {
+      const s = stateRef.current;
+      if (s.timeLeftSec === null || s.gameOver || s.levelCleared) return;
+      s.timeLeftSec -= 1;
+      if (s.timeLeftSec <= 0) {
+        s.timeLeftSec = 0;
+        s.gameOver = true;
+        soundEngine.play('gameover');
+        reportEnd(s, false);
+      }
+      setHud((h) => ({ ...h, timeLeft: s.timeLeftSec, gameOver: s.gameOver }));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [running, paused, hud.gameOver, hud.levelCleared, reportEnd]);
+
+  useEffect(() => {
+    if (!running || paused || hud.gameOver || hud.levelCleared) return;
     let timer = 0;
 
     const tick = () => {
@@ -226,101 +299,58 @@ export function SnakeNeonGame({
       } else if (event === 'special' && prevSpecial) {
         soundEngine.play('powerup');
         spawnParticles(prevSpecial.x, prevSpecial.y, '#ffd166');
+      } else if (event === 'shield-save') {
+        soundEngine.play('powerup');
+        spawnParticles(nextState.snake[0].x, nextState.snake[0].y, '#00f5d4');
+      } else if (event === 'clear') {
+        soundEngine.play('achievement');
+        reportEnd(nextState, true);
       } else if (event === 'crash') {
         soundEngine.play('gameover');
         spawnParticles(nextState.snake[0].x, nextState.snake[0].y, '#ff3e8a');
-        if (!reportedRef.current) {
-          reportedRef.current = true;
-          onGameEnd({
-            gameId: 'snake-neon',
-            score: nextState.score,
-            durationSeconds: (Date.now() - startTimeRef.current) / 1000,
-            completed: false,
-            metrics: {
-              foodEaten: nextState.foodEaten,
-              mode: `${nextState.arena} (${nextState.difficulty})`,
-            },
-            timestamp: Date.now(),
-          });
-        }
+        reportEnd(nextState, false);
       }
 
       setHud({
         score: nextState.score,
         multiplier: nextState.multiplier,
         foodEaten: nextState.foodEaten,
+        specials: nextState.specialsCollected,
+        hasShield: nextState.hasShield,
+        timeLeft: nextState.timeLeftSec,
         gameOver: nextState.gameOver,
+        levelCleared: nextState.levelCleared,
       });
       draw();
 
-      if (!nextState.gameOver) {
+      if (!nextState.gameOver && !nextState.levelCleared) {
         timer = window.setTimeout(tick, nextState.tickMs);
       }
     };
 
     timer = window.setTimeout(tick, stateRef.current.tickMs);
     return () => window.clearTimeout(timer);
-  }, [running, paused, hud.gameOver, draw, onGameEnd, spawnParticles]);
+  }, [running, paused, hud.gameOver, hud.levelCleared, draw, reportEnd, spawnParticles]);
 
   return (
-    <div className="flex flex-col items-center gap-4 w-full max-w-xl mx-auto">
-      {/* Arena & Difficulty Controls */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(
-            [
-              { id: 'cyber-grid', label: 'Cyber Grid' },
-              { id: 'twin-gates', label: 'Twin Gates' },
-              { id: 'prism-fortress', label: 'Fortress' },
-            ] as const
-          ).map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              onClick={() => {
-                setArena(a.id);
-                if (running) startGame(a.id, difficulty);
-              }}
-              className={`px-2.5 py-1 rounded-lg text-xs cursor-pointer transition border ${
-                arena === a.id
-                  ? 'bg-purple-500/25 text-purple-200 border-purple-400/60'
-                  : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
-              }`}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {(['chill', 'turbo', 'hyper'] as NeonDifficulty[]).map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => {
-                setDifficulty(d);
-                if (running) startGame(arena, d);
-              }}
-              className={`px-2.5 py-1 rounded-lg text-xs capitalize cursor-pointer transition border ${
-                difficulty === d
-                  ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60'
-                  : 'bg-slate-800 text-slate-400 border-slate-700'
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </div>
-
+    <div className="flex flex-col items-center gap-3 w-full max-w-xl mx-auto">
       {/* HUD */}
-      <div className="w-full max-w-[440px] flex items-center justify-between px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-cyan-500/25 font-mono-arcade text-xs">
+      <div className="w-full max-w-[440px] flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-cyan-500/25 font-mono-arcade text-xs">
         <span className="text-cyan-300 font-bold">SCORE: {hud.score}</span>
-        <span className={hud.multiplier > 1 ? 'text-amber-300 font-bold animate-pulse' : 'text-slate-400'}>
-          {hud.multiplier}× MULT
+        <span className="text-emerald-300">
+          ORBS {hud.foodEaten}/{levelCfg.targetOrbs}
         </span>
-        <span className="text-purple-300">SKIN: {skin?.name ?? 'Cyber Cyan'}</span>
-        <span className="text-emerald-300">BEST: {Math.max(highScore, hud.score)}</span>
+        {hud.timeLeft !== null && (
+          <span className={`flex items-center gap-1 ${hud.timeLeft <= 10 ? 'text-rose-400 font-bold' : 'text-amber-300'}`}>
+            <Clock className="w-3.5 h-3.5" />
+            {hud.timeLeft}s
+          </span>
+        )}
+        <span className="text-purple-300 flex items-center gap-1">
+          {hud.hasShield && <Shield className="w-3.5 h-3.5 text-cyan-300" />}
+          {skin?.name ?? 'Cyber Cyan'}
+        </span>
+        <span className="text-amber-300">BEST: {Math.max(highScore, hud.score)}</span>
       </div>
 
       {/* Canvas Arena */}
@@ -346,21 +376,31 @@ export function SnakeNeonGame({
 
         {!running && (
           <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
-            <p className="font-display text-xl font-black text-cyan-300 tracking-wider mb-2">SNAKE NEON</p>
-            <p className="text-xs text-slate-300 mb-5 max-w-xs">
-              Gold = +50 Mega • Cyan = 2× Speed Surge • Pink = Shrink Pulse. Avoid purple barriers!
+            <p className="font-display text-lg font-black text-cyan-300 tracking-wider mb-1">
+              {levelCfg.title}
             </p>
-            <button
-              type="button"
-              onClick={() => startGame()}
-              className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-purple-500 text-slate-950 font-display font-bold text-sm cursor-pointer shadow-lg"
-            >
-              LAUNCH ARENA
-            </button>
+            <p className="text-xs text-purple-300 mb-2">{levelCfg.themeName} Arena</p>
+            <p className="text-xs text-slate-300 mb-5 max-w-xs">{levelCfg.objectiveText}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={startGame}
+                className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-purple-500 text-slate-950 font-display font-bold text-sm cursor-pointer shadow-lg"
+              >
+                LAUNCH LEVEL {level}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLevelMap}
+                className="px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 font-mono-arcade text-xs cursor-pointer"
+              >
+                100 LEVELS
+              </button>
+            </div>
           </div>
         )}
 
-        {running && paused && !hud.gameOver && (
+        {running && paused && !hud.gameOver && !hud.levelCleared && (
           <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center">
             <p className="font-display text-lg font-bold text-cyan-300 mb-4">PAUSED</p>
             <button
@@ -373,17 +413,44 @@ export function SnakeNeonGame({
           </div>
         )}
 
+        {hud.levelCleared && (
+          <div className="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+            <p className="font-display text-xl font-black text-emerald-400 mb-1">SECTOR {level} CLEARED!</p>
+            <p className="font-mono-arcade text-2xl font-bold text-cyan-300 mb-4">{hud.score} PTS</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {level < TOTAL_LEVELS_PER_GAME && (
+                <button
+                  type="button"
+                  onClick={() => onSelectLevel(level + 1)}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
+                >
+                  NEXT LEVEL →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={startGame}
+                className="px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
+              >
+                REPLAY
+              </button>
+            </div>
+          </div>
+        )}
+
         {hud.gameOver && (
           <div className="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
             <p className="font-display text-xl font-black text-rose-400 mb-2">SIGNAL TERMINATED</p>
             <p className="font-mono-arcade text-2xl font-bold text-cyan-300 mb-1">{hud.score} PTS</p>
-            <p className="text-xs text-slate-400 mb-5">Orbs collected: {hud.foodEaten}</p>
+            <p className="text-xs text-slate-400 mb-5">
+              Orbs: {hud.foodEaten}/{levelCfg.targetOrbs}
+            </p>
             <button
               type="button"
-              onClick={() => startGame()}
+              onClick={startGame}
               className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-purple-500 text-slate-950 font-display font-bold text-sm cursor-pointer"
             >
-              PLAY AGAIN
+              RETRY LEVEL {level}
             </button>
           </div>
         )}
@@ -392,10 +459,10 @@ export function SnakeNeonGame({
       <GameActionBar
         paused={paused}
         running={running}
-        gameOver={hud.gameOver}
+        gameOver={hud.gameOver || hud.levelCleared}
         onTogglePause={() => setPaused((p) => !p)}
-        onRestart={() => startGame()}
-        extra={<span className="text-xs text-slate-400">Unlock skins in Store!</span>}
+        onRestart={startGame}
+        extra={<span className="text-xs text-slate-400">{levelCfg.themeName} • Dodge Pink Lasers</span>}
       />
 
       <TouchDPad onDirection={handleDirection} size={touchSize} accent="cyan" />

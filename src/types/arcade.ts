@@ -20,6 +20,35 @@ export type NavTab =
   | 'settings'
   | 'help';
 
+export type DifficultyTier = 'Beginner' | 'Standard' | 'Challenging' | 'Hard' | 'Expert' | 'Boss';
+
+export interface LevelDefinitionBase {
+  level: number; // 1..100
+  gameId: GameId;
+  title: string;
+  objectiveText: string;
+  difficulty: DifficultyTier;
+  isBossOrSpecial: boolean;
+  xpReward: number;
+  coinReward: number;
+  milestoneBonusCoins: number;
+  milestoneBonusXp: number;
+  themeName: string;
+}
+
+export interface CompletedLevelRecord {
+  bestScore: number;
+  stars: 1 | 2 | 3;
+  perfect: boolean;
+  completedAt: number;
+}
+
+export interface GameLevelProgress {
+  highestUnlockedLevel: number; // 1..100
+  currentLevel: number; // 1..100
+  completedLevels: Record<number, CompletedLevelRecord>;
+}
+
 export interface GameMetadata {
   id: GameId;
   title: string;
@@ -30,6 +59,7 @@ export interface GameMetadata {
   badge: string;
   players: '1P' | '1P / Local 2P';
   difficultyTag: string;
+  totalLevels: number;
   description: string;
   controlsDesktop: string[];
   controlsMobile: string[];
@@ -39,10 +69,16 @@ export interface GameMetadata {
 }
 
 export interface GameSessionMetrics {
+  levelNumber?: number;
+  levelCompleted?: boolean;
+  perfectRun?: boolean;
+  starsEarned?: 1 | 2 | 3;
+  bossDefeated?: boolean;
   wavesSurvived?: number;
   stagesCleared?: number;
   bossesDefeated?: number;
   distanceMeters?: number;
+  nearMisses?: number;
   livesLost?: number;
   completedLevel?: boolean;
   moves?: number;
@@ -52,8 +88,11 @@ export interface GameSessionMetrics {
   mode?: string;
   coinsCollected?: number;
   foodEaten?: number;
+  bonusCollected?: number;
   bricksBroken?: number;
   keysCollected?: number;
+  maxCombo?: number;
+  rallyStreak?: number;
 }
 
 export interface GameSessionResult {
@@ -69,6 +108,7 @@ export type MissionTier =
   | 'beginner'
   | 'intermediate'
   | 'advanced'
+  | 'expert'
   | 'daily'
   | 'weekly'
   | 'event'
@@ -85,7 +125,7 @@ export interface MissionDefinition {
   unit: string;
   xpReward: number;
   coinReward: number;
-  mode: 'single-run' | 'cumulative' | 'distinct-games';
+  mode: 'single-run' | 'cumulative' | 'distinct-games' | 'level-count';
   evaluatorKey:
     | 'snake-score'
     | 'snake-neon-score'
@@ -93,19 +133,31 @@ export interface MissionDefinition {
     | 'space-boss'
     | 'brick-stages'
     | 'brick-score'
+    | 'brick-broken-total'
     | 'pong-wins'
+    | 'pong-rally'
     | 'road-distance'
+    | 'road-nearmiss-total'
+    | 'road-coins-total'
     | 'maze-no-life-loss'
     | 'maze-clears'
     | 'memory-clears'
     | 'memory-fast'
+    | 'memory-perfect'
     | 'total-games'
     | 'distinct-games-played'
     | 'daily-games'
     | 'daily-score'
+    | 'daily-levels'
     | 'weekly-games'
     | 'weekly-score'
-    | 'event-high-score';
+    | 'weekly-levels'
+    | 'event-high-score'
+    | 'game-levels-completed'
+    | 'total-levels-completed'
+    | 'perfect-levels-total'
+    | 'boss-levels-total'
+    | 'food-eaten-total';
 }
 
 export interface MissionState {
@@ -132,6 +184,8 @@ export type StoreCategory =
   | 'snake-skin'
   | 'ship-skin'
   | 'vehicle-skin'
+  | 'paddle-skin'
+  | 'weapon-fx'
   | 'pixel-theme'
   | 'avatar'
   | 'background'
@@ -154,6 +208,8 @@ export interface EquippedCosmetics {
   'snake-skin': string;
   'ship-skin': string;
   'vehicle-skin': string;
+  'paddle-skin': string;
+  'weapon-fx': string;
   'pixel-theme': string;
   avatar: string;
   background: string;
@@ -217,6 +273,8 @@ export interface ArcadeStateSnapshot {
   inventory: string[];
   equipped: EquippedCosmetics;
   stats: Record<GameId, GameStats>;
+  levelProgress: Record<GameId, GameLevelProgress>;
+  claimedMilestones: string[];
   recentGames: GameId[];
   missions: Record<string, MissionState>;
   achievements: Record<string, { unlockedAt: number; claimed: boolean }>;
@@ -226,19 +284,32 @@ export interface ArcadeStateSnapshot {
   weeklyDateKey: string;
   dailyGamesPlayed: number;
   dailyScoreAccumulated: number;
+  dailyLevelsCompleted: number;
   weeklyGamesPlayed: number;
   weeklyScoreAccumulated: number;
+  weeklyLevelsCompleted: number;
   totalGamesPlayed: number;
+  totalLevelsCompleted: number;
+  perfectLevelsTotal: number;
+  bossLevelsTotal: number;
   mazeClearsTotal: number;
   memoryClearsTotal: number;
   pongWinsTotal: number;
   spaceBossesDefeatedTotal: number;
+  bricksBrokenTotal: number;
+  roadNearMissesTotal: number;
+  roadCoinsTotal: number;
+  foodEatenTotal: number;
 }
 
 export interface SessionRewardSummary {
   result: GameSessionResult;
   xpEarned: number;
   coinsEarned: number;
+  perfectBonusCoins: number;
+  milestoneBonusCoins: number;
+  milestoneBonusXp: number;
+  unlockedNextLevel: number | null;
   isNewHighScore: boolean;
   previousHighScore: number;
   newlyCompletedMissions: MissionDefinition[];

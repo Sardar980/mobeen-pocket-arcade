@@ -1,7 +1,9 @@
+import { createSeededRng, getMazeEscapeLevel } from '../../data/levels';
+import type { MazeEscapeLevelConfig } from '../../data/levels';
 import type { Direction } from '../shared/GameControls';
 
-export type MazeCell = 0 | 1 | 2 | 3 | 4 | 5;
-// 0 = floor, 1 = wall, 2 = gold key, 3 = locked door, 4 = gem, 5 = exit portal
+export type MazeCell = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+// 0 = floor, 1 = wall, 2 = gold key, 3 = locked door, 4 = gem, 5 = exit portal, 6 = rhythmic laser trap, 7 = hidden treasure chest
 
 export interface MazeDrone {
   x: number;
@@ -12,6 +14,7 @@ export interface MazeDrone {
 
 export interface MazeEscapeState {
   level: number;
+  levelConfig: MazeEscapeLevelConfig;
   size: number;
   grid: MazeCell[][];
   playerX: number;
@@ -21,6 +24,9 @@ export interface MazeEscapeState {
   hasKey: boolean;
   gemsCollected: number;
   totalGems: number;
+  chestCollected: boolean;
+  coinsCollected: number;
+  trapsActive: boolean;
   lives: number;
   livesLost: number;
   timeLeft: number;
@@ -29,9 +35,8 @@ export interface MazeEscapeState {
   status: 'playing' | 'level-clear' | 'gameover';
 }
 
-function generateSolvableMazeGrid(size: number): MazeCell[][] {
+function generateSeededMazeGrid(size: number, rng: () => number): MazeCell[][] {
   const grid: MazeCell[][] = Array.from({ length: size }, () => Array<MazeCell>(size).fill(1));
-
   const dirs = [
     [0, -2],
     [2, 0],
@@ -39,26 +44,35 @@ function generateSolvableMazeGrid(size: number): MazeCell[][] {
     [-2, 0],
   ];
 
-  const carve = (cx: number, cy: number) => {
-    grid[cy][cx] = 0;
-    const shuffled = [...dirs].sort(() => Math.random() - 0.5);
-    for (const [dx, dy] of shuffled) {
+  // Iterative seeded DFS prevents stack overflow on large mazes and ensures 100% deterministic layouts
+  const stack: Array<[number, number]> = [[1, 1]];
+  grid[1][1] = 0;
+
+  while (stack.length > 0) {
+    const [cx, cy] = stack[stack.length - 1];
+    const unvisited: Array<[number, number, number, number]> = [];
+    for (const [dx, dy] of dirs) {
       const nx = cx + dx;
       const ny = cy + dy;
       if (nx > 0 && ny > 0 && nx < size - 1 && ny < size - 1 && grid[ny][nx] === 1) {
-        grid[cy + dy / 2][cx + dx / 2] = 0;
-        carve(nx, ny);
+        unvisited.push([nx, ny, cx + dx / 2, cy + dy / 2]);
       }
     }
-  };
+    if (unvisited.length > 0) {
+      const [nx, ny, mx, my] = unvisited[Math.floor(rng() * unvisited.length)];
+      grid[my][mx] = 0;
+      grid[ny][nx] = 0;
+      stack.push([nx, ny]);
+    } else {
+      stack.pop();
+    }
+  }
 
-  carve(1, 1);
-
-  // Add a few extra passages so navigation feels fun and tactical rather than purely linear
-  const extraOpenings = Math.floor(size * 0.7);
+  // Add seeded loop passages for tactical maneuvering around drones/traps
+  const extraOpenings = Math.floor(size * 0.65);
   for (let i = 0; i < extraOpenings; i++) {
-    const rx = 2 + Math.floor(Math.random() * (size - 4));
-    const ry = 2 + Math.floor(Math.random() * (size - 4));
+    const rx = 2 + Math.floor(rng() * (size - 4));
+    const ry = 2 + Math.floor(rng() * (size - 4));
     if (grid[ry][rx] === 1) {
       const horizOpen = grid[ry][rx - 1] === 0 && grid[ry][rx + 1] === 0;
       const vertOpen = grid[ry - 1][rx] === 0 && grid[ry + 1][rx] === 0;
@@ -69,7 +83,12 @@ function generateSolvableMazeGrid(size: number): MazeCell[][] {
   return grid;
 }
 
-function bfsDistances(grid: MazeCell[][], sx: number, sy: number): Map<string, number> {
+export function bfsReachable(
+  grid: MazeCell[][],
+  sx: number,
+  sy: number,
+  blockedCells: Set<MazeCell>
+): Map<string, number> {
   const dist = new Map<string, number>();
   const q: Array<[number, number]> = [[sx, sy]];
   dist.set(`${sx},${sy}`, 0);
@@ -91,7 +110,7 @@ function bfsDistances(grid: MazeCell[][], sx: number, sy: number): Map<string, n
         ny < grid.length &&
         nx >= 0 &&
         nx < grid.length &&
-        grid[ny][nx] !== 1 &&
+        !blockedCells.has(grid[ny][nx]) &&
         !dist.has(`${nx},${ny}`)
       ) {
         dist.set(`${nx},${ny}`, d + 1);
@@ -103,59 +122,27 @@ function bfsDistances(grid: MazeCell[][], sx: number, sy: number): Map<string, n
 }
 
 export function createMazeLevelState(level = 1, carryScore = 0): MazeEscapeState {
-  const size = Math.min(21, 11 + Math.floor((level - 1) / 1) * 2); // 11, 13, 15, 17, 19, 21
-  const grid = generateSolvableMazeGrid(size);
+  const cfg = getMazeEscapeLevel(level);
+  const rng = createSeededRng(cfg.seed);
+  const size = cfg.size;
+  const grid = generateSeededMazeGrid(size, rng);
 
   const exitX = size - 2;
   const exitY = size - 2;
   grid[exitY][exitX] = 5;
 
-  // Place locked door right next to exit if possible, ensuring key is reachable WITHOUT crossing exit
+  // Guard exit with locked doors
   const neighborsOfExit: Array<[number, number]> = [
     [exitX - 1, exitY],
     [exitX, exitY - 1],
   ].filter(([x, y]) => grid[y][x] === 0) as Array<[number, number]>;
-
-  if (neighborsOfExit.length === 1) {
-    const [dx, dy] = neighborsOfExit[0];
-    grid[dy][dx] = 3; // Locked door directly guards exit
-  } else {
-    // Guard exit with locked door on both approaches or directly on exit tile (handled by hasKey check)
-    for (const [dx, dy] of neighborsOfExit) {
-      grid[dy][dx] = 3;
-    }
+  for (const [dx, dy] of neighborsOfExit) {
+    grid[dy][dx] = 3;
   }
 
-  // BFS without crossing locked doors to place Gold Key on a guaranteed reachable cell far from start
-  const distFromStart = new Map<string, number>();
-  const q: Array<[number, number]> = [[1, 1]];
-  distFromStart.set('1,1', 0);
-  while (q.length > 0) {
-    const [cx, cy] = q.shift()!;
-    const d = distFromStart.get(`${cx},${cy}`) ?? 0;
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ]) {
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (
-        ny >= 0 &&
-        ny < size &&
-        nx >= 0 &&
-        nx < size &&
-        grid[ny][nx] === 0 &&
-        !distFromStart.has(`${nx},${ny}`)
-      ) {
-        distFromStart.set(`${nx},${ny}`, d + 1);
-        q.push([nx, ny]);
-      }
-    }
-  }
-
-  const reachableCells = Array.from(distFromStart.entries())
+  // BFS without crossing locked doors/walls to guarantee Key, Gems, Chest are 100% reachable
+  const distPreDoor = bfsReachable(grid, 1, 1, new Set<MazeCell>([1, 3, 5]));
+  const reachable = Array.from(distPreDoor.entries())
     .map(([key, d]) => {
       const [x, y] = key.split(',').map(Number);
       return { x, y, d };
@@ -163,43 +150,53 @@ export function createMazeLevelState(level = 1, carryScore = 0): MazeEscapeState
     .filter((c) => !(c.x === 1 && c.y === 1))
     .sort((a, b) => b.d - a.d);
 
-  // Place Gold Key in upper half of farthest reachable cells
-  const keyCandidate = reachableCells[Math.min(reachableCells.length - 1, Math.floor(reachableCells.length * 0.15))];
-  if (keyCandidate) {
-    grid[keyCandidate.y][keyCandidate.x] = 2;
+  // Place Gold Key in upper-distance reachable corridor
+  const keyCell = reachable[Math.min(reachable.length - 1, Math.floor(reachable.length * 0.14))];
+  if (keyCell) grid[keyCell.y][keyCell.x] = 2;
+
+  // Place Hidden Treasure Chest
+  if (cfg.hasTreasureChest) {
+    const chestCell = reachable.find((c) => grid[c.y][c.x] === 0 && c.d >= 4);
+    if (chestCell) grid[chestCell.y][chestCell.x] = 7;
   }
 
+  // Deterministic Fisher-Yates shuffle helper
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+
   // Place Collectible Gems
-  const gemCount = Math.min(8, 3 + level);
-  const openForGems = reachableCells
-    .filter((c) => grid[c.y][c.x] === 0 && c.d > 2)
-    .sort(() => Math.random() - 0.5);
+  const openForGems = shuffle(reachable.filter((c) => grid[c.y][c.x] === 0 && c.d >= 2));
   let placedGems = 0;
   for (const cell of openForGems) {
-    if (placedGems >= gemCount) break;
+    if (placedGems >= cfg.gemCount) break;
     grid[cell.y][cell.x] = 4;
     placedGems++;
   }
 
-  // Spawn Patrol Drones away from start
-  const allDist = bfsDistances(grid, 1, 1);
-  const droneCount = Math.min(4, Math.floor((level + 1) / 2));
-  const droneCandidates = Array.from(allDist.entries())
-    .map(([key, d]) => {
-      const [x, y] = key.split(',').map(Number);
-      return { x, y, d };
-    })
-    .filter((c) => c.d >= 6 && grid[c.y][c.x] === 0)
-    .sort(() => Math.random() - 0.5);
+  // Place Rhythmic Floor Laser Traps on open cells (away from spawn)
+  const openForTraps = shuffle(reachable.filter((c) => grid[c.y][c.x] === 0 && c.d >= 4));
+  for (let i = 0; i < Math.min(cfg.trapCount, openForTraps.length); i++) {
+    const t = openForTraps[i];
+    grid[t.y][t.x] = 6;
+  }
 
+  // Place Patrol Drones away from start
+  const droneCandidates = shuffle(reachable.filter((c) => grid[c.y][c.x] === 0 && c.d >= 5));
   const drones: MazeDrone[] = [];
-  for (let i = 0; i < Math.min(droneCount, droneCandidates.length); i++) {
+  for (let i = 0; i < Math.min(cfg.droneCount, droneCandidates.length); i++) {
     const c = droneCandidates[i];
     drones.push({ x: c.x, y: c.y, dx: i % 2 === 0 ? 1 : 0, dy: i % 2 === 0 ? 0 : 1 });
   }
 
   return {
-    level,
+    level: cfg.level,
+    levelConfig: cfg,
     size,
     grid,
     playerX: 1,
@@ -209,19 +206,34 @@ export function createMazeLevelState(level = 1, carryScore = 0): MazeEscapeState
     hasKey: false,
     gemsCollected: 0,
     totalGems: placedGems,
+    chestCollected: false,
+    coinsCollected: 0,
+    trapsActive: false,
     lives: 3,
     livesLost: 0,
-    timeLeft: 45 + level * 15,
+    timeLeft: cfg.timeLimitSec,
     score: carryScore,
     drones,
     status: 'playing',
   };
 }
 
+function applyMazeDamage(state: MazeEscapeState): { event: 'hit' } {
+  state.lives -= 1;
+  state.livesLost += 1;
+  state.playerX = 1;
+  state.playerY = 1;
+  if (state.lives <= 0) {
+    state.lives = 0;
+    state.status = 'gameover';
+  }
+  return { event: 'hit' };
+}
+
 export function moveMazePlayer(
   state: MazeEscapeState,
   dir: Direction
-): { event: 'none' | 'key' | 'unlock' | 'gem' | 'hit' | 'clear' } {
+): { event: 'none' | 'key' | 'unlock' | 'gem' | 'chest' | 'locked-gems' | 'hit' | 'clear' } {
   if (state.status !== 'playing') return { event: 'none' };
 
   let nx = state.playerX;
@@ -236,7 +248,10 @@ export function moveMazePlayer(
   if (cell === 1) return { event: 'none' };
 
   if (cell === 3) {
-    if (!state.hasKey) return { event: 'none' }; // Locked door requires Gold Key
+    if (!state.hasKey) return { event: 'none' };
+    if (state.levelConfig.requireAllGems && state.gemsCollected < state.totalGems) {
+      return { event: 'locked-gems' };
+    }
     state.grid[ny][nx] = 0;
     state.playerX = nx;
     state.playerY = ny;
@@ -257,36 +272,35 @@ export function moveMazePlayer(
   if (cell === 4) {
     state.gemsCollected += 1;
     state.grid[ny][nx] = 0;
-    state.score += 50;
+    state.score += 55;
     return { event: 'gem' };
+  }
+
+  if (cell === 7) {
+    state.chestCollected = true;
+    state.coinsCollected += 5;
+    state.grid[ny][nx] = 0;
+    state.score += 200;
+    return { event: 'chest' };
+  }
+
+  if (cell === 6 && state.trapsActive) {
+    return applyMazeDamage(state);
   }
 
   if (cell === 5) {
     const timeBonus = Math.round(state.timeLeft * 10);
     const flawlessBonus = state.livesLost === 0 ? 150 : 0;
-    state.score += 200 * state.level + timeBonus + flawlessBonus;
+    state.score += 200 + state.level * 12 + timeBonus + flawlessBonus;
     state.status = 'level-clear';
     return { event: 'clear' };
   }
 
-  // Check collision with drone
   if (state.drones.some((d) => d.x === state.playerX && d.y === state.playerY)) {
     return applyMazeDamage(state);
   }
 
   return { event: 'none' };
-}
-
-function applyMazeDamage(state: MazeEscapeState): { event: 'hit' } {
-  state.lives -= 1;
-  state.livesLost += 1;
-  state.playerX = 1;
-  state.playerY = 1;
-  if (state.lives <= 0) {
-    state.lives = 0;
-    state.status = 'gameover';
-  }
-  return { event: 'hit' };
 }
 
 export function stepMazeDrones(state: MazeEscapeState): { hitPlayer: boolean } {

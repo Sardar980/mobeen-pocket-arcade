@@ -1,21 +1,39 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
+import { getStoreItem } from '../../data/catalog';
+import { getPongDuelLevel, TOTAL_LEVELS_PER_GAME } from '../../data/levels';
 import { GameActionBar } from '../shared/GameControls';
 import type { GameComponentProps } from '../shared/GameControls';
-import { createPongDuelState, stepPongDuel } from './engine';
-import type { PongDifficulty, PongDuelState, PongMode } from './engine';
+import { createPongDuelLevelState, stepPongDuel } from './engine';
+import type { PongDuelState, PongMode } from './engine';
 
-export function PongDuelGame({ onGameEnd }: GameComponentProps) {
-  const [mode, setMode] = useState<PongMode>('1p-ai');
-  const [difficulty, setDifficulty] = useState<PongDifficulty>('medium');
-  const [scoreLimit, setScoreLimit] = useState<number>(7);
+const ARENA_THEMES = {
+  'neon-court': { bg: '#060916', net: 'rgba(148, 163, 184, 0.22)', ai: '#a855f7' },
+  'cyber-ice': { bg: '#04121b', net: 'rgba(56, 189, 248, 0.25)', ai: '#38bdf8' },
+  'solar-gold': { bg: '#140c05', net: 'rgba(255, 209, 102, 0.25)', ai: '#f59e0b' },
+  'emerald-grid': { bg: '#04140d', net: 'rgba(0, 230, 118, 0.24)', ai: '#10b981' },
+  'void-arena': { bg: '#0c0517', net: 'rgba(236, 72, 153, 0.25)', ai: '#ff3e8a' },
+} as const;
+
+export function PongDuelGame({
+  level,
+  onSelectLevel,
+  onOpenLevelMap,
+  onGameEnd,
+  equippedPaddleSkin = 'paddle-skin-neon-edge',
+}: GameComponentProps) {
+  const levelCfg = getPongDuelLevel(level);
+  const paddleSkin = getStoreItem(equippedPaddleSkin);
+  const p1Color = paddleSkin?.previewPrimary ?? '#00f5d4';
+
+  const [mode, setMode] = useState<PongMode>('1p-campaign');
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [hud, setHud] = useState({ p1: 0, p2: 0, winner: null as 'p1' | 'p2' | null });
+  const [hud, setHud] = useState({ p1: 0, p2: 0, rally: 0, winner: null as 'p1' | 'p2' | null });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef<PongDuelState>(createPongDuelState('1p-ai', 'medium', 7));
+  const stateRef = useRef<PongDuelState>(createPongDuelLevelState(level, '1p-campaign'));
   const keysRef = useRef({ w: false, s: false, up: false, down: false });
   const p1TargetRef = useRef<number | null>(null);
   const p2TargetRef = useRef<number | null>(null);
@@ -28,12 +46,12 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const s = stateRef.current;
+    const theme = ARENA_THEMES[s.arenaTheme];
 
-    ctx.fillStyle = '#060916';
+    ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, s.width, s.height);
 
-    // Center court net & circle
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.strokeStyle = theme.net;
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 8]);
     ctx.beginPath();
@@ -46,7 +64,6 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
     ctx.arc(s.width / 2, s.height / 2, 46, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Big background scores
     ctx.fillStyle = 'rgba(0, 245, 212, 0.14)';
     ctx.font = 'bold 54px Orbitron, monospace';
     ctx.textAlign = 'center';
@@ -54,59 +71,67 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
     ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
     ctx.fillText(String(s.p2Score), s.width * 0.72, 76);
 
-    // Ball trail
+    // Ghost pulse alpha calculation
+    let ballAlpha = 1;
+    if (s.specialBall === 'ghost-pulse') {
+      const distCenter = Math.abs(s.ballX - s.width / 2) / (s.width / 2);
+      ballAlpha = Math.max(0.22, Math.min(1, distCenter * 1.4));
+    }
+
     s.trail.forEach((pt, idx) => {
-      ctx.fillStyle = `rgba(0, 245, 212, ${(idx + 1) / (s.trail.length * 2.5)})`;
+      ctx.fillStyle = `rgba(0, 245, 212, ${((idx + 1) / (s.trail.length * 2.5)) * ballAlpha})`;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, s.ballR * (0.4 + (idx / s.trail.length) * 0.5), 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // P1 Paddle
+    // P1 Paddle with equipped Paddle Design
     ctx.shadowBlur = 14;
-    ctx.shadowColor = '#00f5d4';
-    ctx.fillStyle = '#00f5d4';
+    ctx.shadowColor = p1Color;
+    ctx.fillStyle = p1Color;
     ctx.beginPath();
     ctx.roundRect(22, s.p1Y - s.paddleH / 2, s.paddleW, s.paddleH, 6);
     ctx.fill();
 
-    // P2 Paddle
-    ctx.shadowColor = '#a855f7';
-    ctx.fillStyle = '#a855f7';
+    // P2 / AI Paddle
+    ctx.shadowColor = theme.ai;
+    ctx.fillStyle = theme.ai;
     ctx.beginPath();
     ctx.roundRect(s.width - 22 - s.paddleW, s.p2Y - s.paddleH / 2, s.paddleW, s.paddleH, 6);
     ctx.fill();
 
     // Ball
+    ctx.globalAlpha = ballAlpha;
     ctx.shadowBlur = 16;
-    ctx.shadowColor = '#ffd166';
-    ctx.fillStyle = '#ffd166';
+    ctx.shadowColor = s.specialBall === 'turbo-rally' ? '#ff3e8a' : '#ffd166';
+    ctx.fillStyle = s.specialBall === 'turbo-rally' ? '#ff3e8a' : '#ffd166';
     ctx.beginPath();
     ctx.arc(s.ballX, s.ballY, s.ballR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
-  }, []);
+  }, [p1Color]);
 
   const startGame = useCallback(
-    (m = mode, d = difficulty, lim = scoreLimit) => {
-      stateRef.current = createPongDuelState(m, d, lim);
+    (m = mode) => {
+      stateRef.current = createPongDuelLevelState(level, m);
       startTimeRef.current = Date.now();
       reportedRef.current = false;
       p1TargetRef.current = null;
       p2TargetRef.current = null;
-      setHud({ p1: 0, p2: 0, winner: null });
+      setHud({ p1: 0, p2: 0, rally: 0, winner: null });
       setPaused(false);
       setRunning(true);
       soundEngine.play('start');
       draw();
     },
-    [mode, difficulty, scoreLimit, draw]
+    [level, mode, draw]
   );
 
   useEffect(() => {
-    stateRef.current = createPongDuelState(mode, difficulty, scoreLimit);
+    stateRef.current = createPongDuelLevelState(level, mode);
     draw();
-  }, [mode, difficulty, scoreLimit, draw]);
+  }, [level, mode, draw]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -118,6 +143,7 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
       if ((e.key === 'p' || e.key === 'P' || e.key === ' ') && running && !stateRef.current.winner) {
         setPaused((p) => !p);
       }
+      if (e.key === 'r' || e.key === 'R') startGame();
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === 'w' || e.key === 'W') keysRef.current.w = false;
@@ -131,7 +157,7 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [running]);
+  }, [running, startGame]);
 
   useEffect(() => {
     if (!running || paused || hud.winner) return;
@@ -140,20 +166,16 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
     const loop = () => {
       const s = stateRef.current;
       const p1Dir: -1 | 0 | 1 =
-        (keysRef.current.w || (s.mode === '1p-ai' && keysRef.current.up)) &&
-        !(keysRef.current.s || (s.mode === '1p-ai' && keysRef.current.down))
+        (keysRef.current.w || (s.mode === '1p-campaign' && keysRef.current.up)) &&
+        !(keysRef.current.s || (s.mode === '1p-campaign' && keysRef.current.down))
           ? -1
-          : (keysRef.current.s || (s.mode === '1p-ai' && keysRef.current.down)) &&
-              !(keysRef.current.w || (s.mode === '1p-ai' && keysRef.current.up))
+          : (keysRef.current.s || (s.mode === '1p-campaign' && keysRef.current.down)) &&
+              !(keysRef.current.w || (s.mode === '1p-campaign' && keysRef.current.up))
             ? 1
             : 0;
 
       const p2Dir: -1 | 0 | 1 =
-        keysRef.current.up && !keysRef.current.down
-          ? -1
-          : keysRef.current.down && !keysRef.current.up
-            ? 1
-            : 0;
+        keysRef.current.up && !keysRef.current.down ? -1 : keysRef.current.down && !keysRef.current.up ? 1 : 0;
 
       const { event } = stepPongDuel(s, {
         p1Dir,
@@ -162,26 +184,34 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
         p2TargetY: p2TargetRef.current,
       });
 
-      if (event === 'bounce') soundEngine.play('bounce');
-      else if (event === 'score') {
+      if (event === 'bounce') {
+        soundEngine.play('bounce');
+        setHud((h) => (h.rally !== s.rallyCount ? { ...h, rally: s.rallyCount } : h));
+      } else if (event === 'score') {
         soundEngine.play('coin');
-        setHud({ p1: s.p1Score, p2: s.p2Score, winner: s.winner });
+        setHud({ p1: s.p1Score, p2: s.p2Score, rally: 0, winner: s.winner });
       } else if (event === 'win') {
         const won = s.winner === 'p1';
         soundEngine.play(won ? 'achievement' : 'gameover');
-        setHud({ p1: s.p1Score, p2: s.p2Score, winner: s.winner });
+        setHud({ p1: s.p1Score, p2: s.p2Score, rally: s.bestRally, winner: s.winner });
         if (!reportedRef.current) {
           reportedRef.current = true;
-          const diffMult = s.mode === '2p-local' ? 1 : s.difficulty === 'hard' ? 1.8 : s.difficulty === 'medium' ? 1.3 : 1;
-          const computedScore = Math.round((s.p1Score * 120 + (won ? 400 : 80)) * diffMult);
+          const isCampaignWin = s.mode === '1p-campaign' && won;
+          const perfect = isCampaignWin && s.p2Score === 0;
+          const computedScore = Math.round((s.p1Score * 140 + s.bestRally * 20 + (won ? 350 + s.level * 10 : 80)));
           onGameEnd({
             gameId: 'pong-duel',
             score: computedScore,
-            durationSeconds: (Date.now() - startTimeRef.current) / 1000,
-            completed: won,
+            durationSeconds: Math.max(1, (Date.now() - startTimeRef.current) / 1000),
+            completed: isCampaignWin,
             metrics: {
+              levelNumber: s.mode === '1p-campaign' ? s.level : undefined,
+              levelCompleted: isCampaignWin,
+              perfectRun: perfect,
+              starsEarned: isCampaignWin ? (perfect ? 3 : 2) : 1,
               wonMatch: won || s.mode === '2p-local',
-              mode: s.mode === '2p-local' ? 'Local 2P' : `vs AI (${s.difficulty})`,
+              rallyStreak: s.bestRally,
+              mode: s.mode === '2p-local' ? 'Local 2P' : `Tier ${s.level} vs ${s.levelConfig.opponentName}`,
             },
             timestamp: Date.now(),
           });
@@ -200,21 +230,17 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
     const rect = e.currentTarget.getBoundingClientRect();
     const xRatio = (e.clientX - rect.left) / rect.width;
     const y = ((e.clientY - rect.top) / rect.height) * 360;
-    if (mode === '1p-ai' || xRatio < 0.5) {
-      p1TargetRef.current = y;
-    } else {
-      p2TargetRef.current = y;
-    }
+    if (mode === '1p-campaign' || xRatio < 0.5) p1TargetRef.current = y;
+    else p2TargetRef.current = y;
   };
 
   return (
     <div className="flex flex-col items-center gap-3 w-full max-w-2xl mx-auto">
-      {/* Mode & Settings Bar */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-3">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-2.5 text-xs">
         <div className="flex items-center gap-1.5">
           {(
             [
-              { id: '1p-ai', label: '1P vs AI' },
+              { id: '1p-campaign', label: `1P Tournament (Tier ${level})` },
               { id: '2p-local', label: 'Local 2P' },
             ] as const
           ).map((m) => (
@@ -223,9 +249,9 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
               type="button"
               onClick={() => {
                 setMode(m.id);
-                if (running) startGame(m.id, difficulty, scoreLimit);
+                if (running) startGame(m.id);
               }}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer border ${
+              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer border ${
                 mode === m.id
                   ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60'
                   : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -236,51 +262,14 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
           ))}
         </div>
 
-        {mode === '1p-ai' && (
-          <div className="flex items-center gap-1.5">
-            {(['easy', 'medium', 'hard'] as PongDifficulty[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  setDifficulty(d);
-                  if (running) startGame(mode, d, scoreLimit);
-                }}
-                className={`px-2.5 py-1 rounded-lg text-xs capitalize cursor-pointer border ${
-                  difficulty === d
-                    ? 'bg-purple-500/25 text-purple-200 border-purple-400/60'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
-                }`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-slate-400">First to:</span>
-          {[5, 7, 11].map((lim) => (
-            <button
-              key={lim}
-              type="button"
-              onClick={() => {
-                setScoreLimit(lim);
-                if (running) startGame(mode, difficulty, lim);
-              }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono-arcade cursor-pointer border ${
-                scoreLimit === lim
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/60'
-                  : 'bg-slate-800 text-slate-400 border-slate-700'
-              }`}
-            >
-              {lim}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 font-mono-arcade">
+          <span className="text-purple-300">
+            {mode === '2p-local' ? 'First to 7' : `vs ${levelCfg.opponentName}`}
+          </span>
+          {hud.rally > 0 && <span className="text-amber-300 font-bold">RALLY {hud.rally}</span>}
         </div>
       </div>
 
-      {/* Court Canvas */}
       <div className="relative w-full max-w-[560px] rounded-2xl overflow-hidden border-2 border-cyan-400/35 shadow-[0_0_28px_rgba(0,245,212,0.14)] touch-game-surface">
         <canvas
           ref={canvasRef}
@@ -299,19 +288,33 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
 
         {!running && (
           <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
-            <p className="font-display text-xl font-black text-cyan-300 mb-2">PONG DUEL</p>
-            <p className="text-xs text-slate-300 mb-5 max-w-sm">
-              {mode === '1p-ai'
-                ? 'Use W/S, Arrow Keys, or drag on the left side to defeat the Neon AI.'
-                : 'Local 2-Player: P1 uses W/S (left half), P2 uses Up/Down (right half).'}
+            <p className="font-display text-lg font-black text-cyan-300 mb-1">
+              {mode === '2p-local' ? 'LOCAL 2-PLAYER DUEL' : levelCfg.title}
             </p>
-            <button
-              type="button"
-              onClick={() => startGame()}
-              className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
-            >
-              START MATCH
-            </button>
+            <p className="text-xs text-purple-300 mb-2">
+              {levelCfg.themeName} {levelCfg.specialBall !== 'standard' && mode === '1p-campaign' ? `• ${levelCfg.specialBall}` : ''}
+            </p>
+            <p className="text-xs text-slate-300 mb-5 max-w-sm">
+              {mode === '2p-local'
+                ? 'P1 uses W/S (or left touch half), P2 uses ↑/↓ (or right touch half). First to 7 wins!'
+                : levelCfg.objectiveText}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => startGame()}
+                className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
+              >
+                START MATCH
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLevelMap}
+                className="px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 font-mono-arcade text-xs cursor-pointer"
+              >
+                100 TIERS
+              </button>
+            </div>
           </div>
         )}
 
@@ -332,21 +335,34 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
           <div className="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
             <p className="font-display text-xl font-black text-amber-300 mb-2">
               {hud.winner === 'p1'
-                ? 'PLAYER 1 WINS!'
+                ? mode === '1p-campaign'
+                  ? `TIER ${level} VICTORY!`
+                  : 'PLAYER 1 WINS!'
                 : mode === '2p-local'
                   ? 'PLAYER 2 WINS!'
-                  : 'AI WINS MATCH'}
+                  : `${levelCfg.opponentName.toUpperCase()} WINS`}
             </p>
             <p className="font-mono-arcade text-2xl font-bold text-cyan-300 mb-5">
               {hud.p1} — {hud.p2}
             </p>
-            <button
-              type="button"
-              onClick={() => startGame()}
-              className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
-            >
-              REMATCH
-            </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {hud.winner === 'p1' && mode === '1p-campaign' && level < TOTAL_LEVELS_PER_GAME && (
+                <button
+                  type="button"
+                  onClick={() => onSelectLevel(level + 1)}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
+                >
+                  TIER {level + 1} →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => startGame()}
+                className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-sm cursor-pointer"
+              >
+                REMATCH
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -359,12 +375,11 @@ export function PongDuelGame({ onGameEnd }: GameComponentProps) {
         onRestart={() => startGame()}
         extra={
           <span className="text-xs text-slate-400">
-            {mode === '2p-local' ? 'P1: W/S • P2: ↑/↓' : 'W/S or ↑/↓ or Drag'}
+            {mode === '2p-local' ? 'P1: W/S • P2: ↑/↓' : 'W/S, ↑/↓, or Drag • Move to curve!'}
           </span>
         }
       />
 
-      {/* Mobile Dual Touch Paddle Buttons */}
       <div className="w-full max-w-[560px] flex items-center justify-between gap-4 select-none">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-bold text-cyan-300">P1</span>

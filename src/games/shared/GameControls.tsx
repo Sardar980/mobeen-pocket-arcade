@@ -3,12 +3,18 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play, RotateCcw } fro
 import type { GameSessionResult } from '../../types/arcade';
 
 export interface GameComponentProps {
+  level: number;
+  highestUnlockedLevel: number;
+  onSelectLevel: (level: number) => void;
+  onOpenLevelMap: () => void;
   onGameEnd: (result: GameSessionResult) => void;
   highScore: number;
   touchSize: 'compact' | 'standard' | 'large';
   equippedSnakeSkin?: string;
   equippedShipSkin?: string;
   equippedVehicleSkin?: string;
+  equippedPaddleSkin?: string;
+  equippedWeaponFx?: string;
   equippedPixelTheme?: string;
   hyperFx?: boolean;
 }

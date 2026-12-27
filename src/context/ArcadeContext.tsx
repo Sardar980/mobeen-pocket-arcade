@@ -9,6 +9,7 @@ import {
   purchaseStoreItemState,
   recordVerifiedSession,
   saveArcadeState,
+  selectGameLevelState,
   validateAndParseBackup,
 } from '../services/storage';
 import type {
@@ -16,6 +17,7 @@ import type {
   ArcadeStateSnapshot,
   AudioSettings,
   CloudSyncAdapter,
+  GameId,
   GameSessionResult,
   SessionRewardSummary,
   StoreCategory,
@@ -42,6 +44,7 @@ interface ArcadeContextValue {
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastNotice, 'id'>) => void;
   submitGameSession: (result: GameSessionResult) => SessionRewardSummary | null;
+  selectGameLevel: (gameId: GameId, level: number) => void;
   claimMission: (missionId: string) => boolean;
   buyStoreItem: (itemId: string) => { ok: boolean; error?: string };
   equipStoreItem: (itemId: string) => boolean;
@@ -99,6 +102,14 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     }, 4200);
   }, []);
 
+  const selectGameLevel = useCallback(
+    (gameId: GameId, level: number) => {
+      const next = selectGameLevelState(stateRef.current, gameId, level);
+      commitState(next);
+    },
+    [commitState]
+  );
+
   const submitGameSession = useCallback(
     (result: GameSessionResult): SessionRewardSummary | null => {
       const { nextState, summary } = recordVerifiedSession(stateRef.current, result);
@@ -107,6 +118,14 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       commitState(nextState);
       setLastSummary(summary);
 
+      if (summary.milestoneBonusCoins > 0) {
+        soundEngine.play('achievement');
+        pushToast({
+          title: `Boss Milestone Bonus!`,
+          subtitle: `+${summary.milestoneBonusXp} XP • +${summary.milestoneBonusCoins} Bonus Coins!`,
+          tone: 'gold',
+        });
+      }
       if (summary.newlyUnlockedAchievements.length > 0) {
         soundEngine.play('achievement');
         for (const ach of summary.newlyUnlockedAchievements) {
@@ -118,7 +137,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         }
       }
       if (summary.newlyCompletedMissions.length > 0) {
-        for (const m of summary.newlyCompletedMissions) {
+        for (const m of summary.newlyCompletedMissions.slice(0, 2)) {
           pushToast({
             title: `Mission Complete: ${m.title}`,
             subtitle: `Claim +${m.coinReward} Coins in Mission Center!`,
@@ -329,6 +348,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       dismissToast,
       pushToast,
       submitGameSession,
+      selectGameLevel,
       claimMission,
       buyStoreItem,
       equipStoreItem,
@@ -349,6 +369,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       dismissToast,
       pushToast,
       submitGameSession,
+      selectGameLevel,
       claimMission,
       buyStoreItem,
       equipStoreItem,
