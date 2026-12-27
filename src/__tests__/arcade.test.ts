@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import { createBrickBreakerState, launchStuckBalls, stepBrickBreaker } from '../games/brick-breaker/engine';
+import { createMazeLevelState, moveMazePlayer } from '../games/maze-escape/engine';
+import {
+  clearMismatchedCards,
+  createMemoryMasterState,
+  flipMemoryCard,
+} from '../games/memory-master/engine';
+import { createPongDuelState, stepPongDuel } from '../games/pong-duel/engine';
+import { createRoadRushState, shiftRoadLane, stepRoadRush } from '../games/road-rush/engine';
+import {
+  createSnakeClassicState,
+  queueSnakeDirection,
+  stepSnakeClassic,
+} from '../games/snake-classic/engine';
+import {
+  createSnakeNeonState,
+  queueNeonDirection,
+  stepSnakeNeon,
+} from '../games/snake-neon/engine';
+import { createSpaceDefenderState, spawnWaveEnemies, stepSpaceDefender } from '../games/space-defender/engine';
+import {
+  claimMissionRewardState,
+  createInitialState,
+  purchaseStoreItemState,
+  recordVerifiedSession,
+  validateSessionResult,
+} from '../services/storage';
+
+describe('MOBEEN POCKET ARCADE — Eight Game Engines & Progression Suite', () => {
+  it('Game 1: Snake Classic moves, eats food, grows, and detects wall collision', () => {
+    const state = createSnakeClassicState(14, false, 120);
+    state.food = { x: state.snake[0].x + 1, y: state.snake[0].y };
+    const { nextState, event } = stepSnakeClassic(state);
+    expect(event).toBe('eat');
+    expect(nextState.score).toBe(10);
+    expect(nextState.snake.length).toBe(4);
+
+    // Prevent illegal 180-degree self-reversal
+    const reversed = queueSnakeDirection(nextState, 'LEFT');
+    expect(reversed.queuedDirections.length).toBe(0);
+
+    // Wall collision test
+    let cur = nextState;
+    for (let i = 0; i < 20 && !cur.gameOver; i++) {
+      cur = stepSnakeClassic(cur).nextState;
+    }
+    expect(cur.gameOver).toBe(true);
+  });
+
+  it('Game 2: Snake Neon builds obstacle arenas and scores on orbs', () => {
+    const state = createSnakeNeonState('prism-fortress', 'hyper');
+    expect(state.obstacles.length).toBeGreaterThan(10);
+    state.food = { x: state.snake[0].x + 1, y: state.snake[0].y };
+    const { nextState, event } = stepSnakeNeon(state);
+    expect(event).toBe('eat');
+    expect(nextState.score).toBeGreaterThan(0);
+
+    const turned = queueNeonDirection(nextState, 'UP');
+    expect(turned.queued[0]).toBe('UP');
+  });
+
+  it('Game 3: Space Defender fires projectiles, destroys enemies, and spawns wave bosses', () => {
+    const state = createSpaceDefenderState(440, 540);
+    expect(state.enemies.length).toBeGreaterThan(0);
+    const initialEnemyCount = state.enemies.length;
+
+    // Position player right under first enemy and fire
+    const target = state.enemies[0];
+    target.vx = 0;
+    target.y = 320;
+    state.playerX = target.x;
+    const { events } = stepSpaceDefender(state, { moveDir: 0, targetX: null, firing: true });
+    expect(events).toContain('shoot');
+    expect(state.bullets.length).toBeGreaterThan(0);
+
+    // Simulate ticks until bullet hits target
+    for (let i = 0; i < 45; i++) {
+      stepSpaceDefender(state, { moveDir: 0, targetX: target.x, firing: true });
+    }
+    expect(state.score).toBeGreaterThan(0);
+    expect(state.enemies.length).toBeLessThan(initialEnemyCount);
+
+    // Verify Wave 3 spawns a Sector Boss
+    const bossWave = spawnWaveEnemies(3, 440, 100);
+    expect(bossWave.enemies.some((e) => e.kind === 'boss')).toBe(true);
+  });
+
+  it('Game 4: Brick Breaker launches ball, bounces, and shatters bricks', () => {
+    const state = createBrickBreakerState(440, 520, 1);
+    expect(state.bricks.length).toBeGreaterThan(20);
+    launchStuckBalls(state);
+    expect(state.balls[0].stuckToPaddle).toBe(false);
+
+    // Aim ball directly below a brick
+    const targetBrick = state.bricks[state.bricks.length - 1];
+    state.balls[0].x = targetBrick.x + targetBrick.w / 2;
+    state.balls[0].y = targetBrick.y + targetBrick.h + 4;
+    state.balls[0].vx = 0;
+    state.balls[0].vy = -5;
+
+    const { events } = stepBrickBreaker(state, { moveDir: 0, targetX: null, launch: false });
+    expect(events).toContain('break');
+    expect(state.score).toBeGreaterThan(0);
+  });
+
+  it('Game 5: Pong Duel supports AI and Local 2P scoring to match victory', () => {
+    const state = createPongDuelState('1p-ai', 'easy', 2);
+    state.serveCooldown = 0;
+    state.ballX = state.width + 5;
+    state.ballVx = 10;
+    const r1 = stepPongDuel(state, { p1Dir: 0, p2Dir: 0, p1TargetY: null, p2TargetY: null });
+    expect(r1.event).toBe('score');
+    expect(state.p1Score).toBe(1);
+
+    state.serveCooldown = 0;
+    state.ballX = state.width + 5;
+    state.ballVx = 10;
+    const r2 = stepPongDuel(state, { p1Dir: 0, p2Dir: 0, p1TargetY: null, p2TargetY: null });
+    expect(r2.event).toBe('win');
+    expect(state.winner).toBe('p1');
+  });
+
+  it('Game 6: Road Rush shifts lanes, accumulates distance, and detects traffic collision', () => {
+    const state = createRoadRushState('neon-highway');
+    shiftRoadLane(state, 1);
+    expect(state.playerLane).toBe(2);
+
+    for (let i = 0; i < 30; i++) {
+      stepRoadRush(state, true);
+    }
+    expect(state.distanceMeters).toBeGreaterThan(20);
+    expect(state.score).toBeGreaterThan(0);
+
+    // Force collision without shield
+    state.shieldTicks = 0;
+    state.nitroTicks = 0;
+    state.traffic.push({
+      id: 999,
+      lane: state.playerLane,
+      y: state.playerY,
+      w: 36,
+      h: 62,
+      speed: 2,
+      kind: 'sedan',
+      color: '#fff',
+    });
+    const { events } = stepRoadRush(state, false);
+    expect(events).toContain('crash');
+    expect(state.gameOver).toBe(true);
+  });
+
+  it('Game 7: Maze Escape generates solvable maze with key, locked door, and exit', () => {
+    const state = createMazeLevelState(1, 0);
+    expect(state.size).toBe(11);
+    expect(state.grid[state.exitY][state.exitX]).toBe(5);
+    const hasKeyTile = state.grid.some((row) => row.includes(2));
+    expect(hasKeyTile).toBe(true);
+
+    // Direct exit test once unlocked
+    state.hasKey = true;
+    state.playerX = state.exitX - 1;
+    state.playerY = state.exitY;
+    state.grid[state.playerY][state.playerX] = 0;
+    const { event } = moveMazePlayer(state, 'RIGHT');
+    expect(event).toBe('clear');
+    expect(state.status).toBe('level-clear');
+  });
+
+  it('Game 8: Memory Master matches pairs, handles mismatches, and wins board', () => {
+    let state = createMemoryMasterState('4x3');
+    expect(state.cards.length).toBe(12);
+
+    // Find a mismatch first
+    const firstSym = state.cards[0].symbolId;
+    const diffIdx = state.cards.findIndex((c) => c.symbolId !== firstSym);
+    state = flipMemoryCard(state, 0).nextState;
+    const mismatchRes = flipMemoryCard(state, diffIdx);
+    expect(mismatchRes.outcome).toBe('mismatch');
+    state = clearMismatchedCards(mismatchRes.nextState);
+    expect(state.flippedIndices.length).toBe(0);
+
+    // Match every pair cleanly
+    const bySym = new Map<string, number[]>();
+    state.cards.forEach((c, idx) => {
+      const list = bySym.get(c.symbolId) ?? [];
+      list.push(idx);
+      bySym.set(c.symbolId, list);
+    });
+    for (const [a, b] of bySym.values()) {
+      state = flipMemoryCard(state, a).nextState;
+      state = flipMemoryCard(state, b).nextState;
+    }
+    expect(state.status).toBe('won');
+    expect(state.score).toBeGreaterThan(0);
+  });
+
+  it('Progression: validates scores, completes missions, prevents duplicate claims, and deducts store coins', () => {
+    let state = createInitialState();
+
+    // Invalid tampered score must be rejected
+    expect(
+      validateSessionResult({
+        gameId: 'snake-classic',
+        score: 9999999,
+        durationSeconds: 10,
+        completed: false,
+        metrics: {},
+        timestamp: Date.now(),
+      }).valid
+    ).toBe(false);
+
+    // Verified Snake Classic 150-pt run should complete 'beg-snake-100' mission and 'ach-first-coin'
+    const run = recordVerifiedSession(state, {
+      gameId: 'snake-classic',
+      score: 150,
+      durationSeconds: 45,
+      completed: false,
+      metrics: { foodEaten: 15 },
+      timestamp: Date.now(),
+    });
+    expect(run.summary).not.toBeNull();
+    expect(run.summary?.isNewHighScore).toBe(true);
+    state = run.nextState;
+    expect(state.missions['beg-snake-100'].completed).toBe(true);
+    expect(state.achievements['ach-first-coin']).toBeDefined();
+
+    // Claim mission reward once; second attempt must be blocked
+    const claim1 = claimMissionRewardState(state, 'beg-snake-100');
+    expect(claim1.claimed).toBe(true);
+    expect(claim1.coins).toBe(75);
+    const claim2 = claimMissionRewardState(claim1.nextState, 'beg-snake-100');
+    expect(claim2.claimed).toBe(false);
+    state = claim1.nextState;
+
+    // Purchase store item & verify actual coin deduction + ownership check
+    const coinsBefore = state.profile.coins;
+    const buy1 = purchaseStoreItemState(state, 'avatar-pixel-knight'); // 150 coins
+    expect(buy1.ok).toBe(true);
+    expect(buy1.nextState.profile.coins).toBe(coinsBefore - 150);
+    expect(buy1.nextState.inventory).toContain('avatar-pixel-knight');
+
+    const buyDuplicate = purchaseStoreItemState(buy1.nextState, 'avatar-pixel-knight');
+    expect(buyDuplicate.ok).toBe(false);
+  });
+});

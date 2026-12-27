@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --arcade-bg: #070912;
+    --arcade-surface: rgba(15, 21, 42, 0.72);
+    --arcade-cyan: #00f5d4;
+    --arcade-purple: #9b5de5;
+    --arcade-green: #00e676;
+    --arcade-gold: #ffd166;
+    --arcade-pink: #ff3e8a;
+  }
+
+  html,
+  body {
+    background-color: var(--arcade-bg);
+    color: #f1f5f9;
+    font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-pixel {
+  font-family: 'Press Start 2P', monospace;
+}
+
+.font-display {
+  font-family: 'Orbitron', 'Space Grotesk', sans-serif;
+}
+
+.font-mono-arcade {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Glassmorphism panels */
+.glass-panel {
+  background: linear-gradient(145deg, rgba(16, 23, 46, 0.82), rgba(9, 13, 27, 0.9));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.glass-panel-hover {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.glass-panel-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(0, 245, 212, 0.4);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55), 0 0 24px rgba(0, 245, 212, 0.12);
+}
+
+/* Retro CRT scanline overlay (toggleable in Settings) */
+.crt-scanlines::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.08) 0px,
+    rgba(0, 0, 0, 0.08) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.45;
+}
+
+/* Pixel-art corner notch helper */
+.pixel-corners {
+  clip-path: polygon(
+    0 6px, 6px 6px, 6px 0,
+    calc(100% - 6px) 0, calc(100% - 6px) 6px, 100% 6px,
+    100% calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) 100%,
+    6px 100%, 6px calc(100% - 6px), 0 calc(100% - 6px)
+  );
+}
+
+/* Subtle animated cabinet glow */
+@keyframes arcadePulse {
+  0%, 100% { opacity: 0.65; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes shimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+.animate-arcade-pulse {
+  animation: arcadePulse 3.2s ease-in-out infinite;
+}
+
+.animate-float-slow {
+  animation: floatSlow 4s ease-in-out infinite;
+}
+
+/* Prevent scroll bleed during touch gameplay */
+.touch-game-surface {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Theme variants equipped from Arcade Store */
+.theme-obsidian {
+  background: radial-gradient(circle at 15% 15%, rgba(0, 245, 212, 0.11), transparent 40%),
+    radial-gradient(circle at 85% 20%, rgba(155, 93, 229, 0.12), transparent 42%),
+    radial-gradient(circle at 50% 90%, rgba(0, 230, 118, 0.07), transparent 45%),
+    #070912;
+}
+
+.theme-synthwave {
+  background: radial-gradient(circle at 20% 10%, rgba(255, 62, 138, 0.16), transparent 42%),
+    radial-gradient(circle at 80% 15%, rgba(155, 93, 229, 0.18), transparent 44%),
+    radial-gradient(circle at 50% 92%, rgba(0, 245, 212, 0.1), transparent 45%),
+    #0a0616;
+}
+
+.theme-emerald-matrix {
+  background: radial-gradient(circle at 15% 20%, rgba(0, 230, 118, 0.14), transparent 42%),
+    radial-gradient(circle at 85% 25%, rgba(0, 245, 212, 0.12), transparent 40%),
+    #040c0a;
+}
+
+.theme-solar-gold {
+  background: radial-gradient(circle at 20% 12%, rgba(255, 209, 102, 0.14), transparent 42%),
+    radial-gradient(circle at 80% 20%, rgba(255, 122, 0, 0.11), transparent 44%),
+    #0d0905;
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(7, 9, 18, 0.7);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 245, 212, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-arcade-pulse,
+  .animate-float-slow {
+    animation: none !important;
+  }
+}
